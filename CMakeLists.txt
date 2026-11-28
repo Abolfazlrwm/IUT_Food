@@ -203,6 +203,7 @@ if (Qt${QT_VERSION_MAJOR}Test_FOUND AND NOT ANDROID)
     set(IUT_TEST_SUITES
         passwordhasher_tests
         ratelimiter_tests
+        loginthrottle_tests
         session_tests
         wallet_tests
         coupon_tests

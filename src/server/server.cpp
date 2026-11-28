@@ -99,7 +99,8 @@ void Server::incomingConnection(qintptr socketDescriptor)
 void Server::spawnHandler(QTcpSocket *socket)
 {
     auto *handler = new ConnectionHandler(socket, m_dbHandler,
-                                          &m_sessions, &m_stats, this);
+                                          &m_sessions, &m_stats,
+                                          &m_loginThrottle, this);
     connect(handler, &ConnectionHandler::disconnected,
             this, &Server::onClientDisconnected);
     connect(handler, &ConnectionHandler::broadcastRequested,

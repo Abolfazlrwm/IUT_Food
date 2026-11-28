@@ -8,6 +8,7 @@
 #include <QSslKey>
 
 #include "sessionmanager.h"
+#include "loginthrottle.h"
 
 class ConnectionHandler;
 class DataBaseHandler;
@@ -75,6 +76,7 @@ private:
     QList<ConnectionHandler *> m_clients;
     DataBaseHandler *m_dbHandler;
     SessionManager m_sessions;
+    LoginThrottle m_loginThrottle; //!< v2.10: failed-login lockout, shared by all handlers
     ServerStats m_stats;
 
     // TLS mode (v2.3): empty chain = plain TCP.

@@ -424,6 +424,24 @@ def main():
     r = admin.request({"command": "does_not_exist"})
     check("unknown command -> error", r.get("error") == "Unknown command")
 
+    # ---- account lockout after repeated failed logins (v2.10) -----------------------
+    # A throwaway username, probed last so the lock can never interfere
+    # with the checks above.
+    probe = Client("lockprobe")
+    for _ in range(5):
+        r = probe.request({"command": "login", "username": "no_such_user_probe",
+                           "password": "not-the-password"})
+    r = probe.request({"command": "login", "username": "no_such_user_probe",
+                       "password": "not-the-password"})
+    check("repeated failures lock the account",
+          r.get("success") is False and r.get("error") == "account_locked"
+          and r.get("retry_after_seconds", 0) > 0, str(r)[:90])
+    r = probe.request({"command": "login", "username": "demo_customer",
+                       "password": "123456"})
+    check("lockout is per-account, neighbours unaffected",
+          r.get("success") is True, str(r)[:90])
+    probe.close()
+
     print()
     if failures:
         print(f"❌ {len(failures)} failure(s): {failures}")

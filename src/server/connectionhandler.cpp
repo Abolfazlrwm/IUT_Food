@@ -2,12 +2,9 @@
 #include "databasehandler.h"
 #include "auditlog.h"
 #include "logger.h"
+#include "loginthrottle.h"
 #include "orderstatus.h"
 #include "server.h"
-#include "version.h"
-#include "version.h"
-#include "version.h"
-#include "version.h"
 #include "version.h"
 
 #include <QDebug>
@@ -19,8 +16,9 @@
 
 ConnectionHandler::ConnectionHandler(QTcpSocket *socket, DataBaseHandler *dbHandler,
                                      SessionManager *sessions, ServerStats *stats,
-                                     QObject *parent)
-    : QObject(parent), m_dbHandler(dbHandler), m_sessions(sessions), m_stats(stats)
+                                     LoginThrottle *loginThrottle, QObject *parent)
+    : QObject(parent), m_dbHandler(dbHandler), m_sessions(sessions), m_stats(stats),
+      m_loginThrottle(loginThrottle)
 {
     m_socket = socket;
     m_socket->setParent(this);
@@ -223,9 +221,32 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         const QString username = request.value(QLatin1String("username")).toString();
         const QString password = request.value(QLatin1String("password")).toString();
 
+        // v2.10: an account that just collected five consecutive failed
+        // logins answers with "account_locked" instead of another guess
+        // window.  The throttle is shared by every connection, so the
+        // attacker cannot reset the count by reconnecting.
+        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        if (m_loginThrottle) {
+            const LoginThrottle::Verdict verdict =
+                m_loginThrottle->verdict(username, nowMs);
+            if (verdict.blocked) {
+                response[QLatin1String("success")] = false;
+                response[QLatin1String("error")] = QLatin1String("account_locked");
+                response[QLatin1String("retry_after_seconds")] =
+                    int((verdict.retryAfterMs + 999) / 1000);
+                AUDIT(QStringLiteral("login_throttled"),
+                      username.isEmpty() ? QStringLiteral("?") : username,
+                      QJsonObject({{QStringLiteral("ip"), peerAddress()}}));
+                sendJson(response);
+                return;
+            }
+        }
+
         QString role;
         int userId = -1;
         const bool success = m_dbHandler->loginUser(username, password, role, userId);
+        if (m_loginThrottle)
+            m_loginThrottle->recordResult(username, success, nowMs);
         response[QLatin1String("success")] = success;
         response[QLatin1String("role")] = role;
         response[QLatin1String("user_id")] = userId;
