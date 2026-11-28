@@ -77,6 +77,11 @@ signals:
     //! v2.8: the server flagged this client as outdated (major behind).
     void outdatedClientWarning(const QString &serverVersion);
 
+    //! v2.10: the server refused the login because the account just
+    //! collected its fifth consecutive wrong password and is cooling
+    //! down.  \p retryAfterSeconds says when it unlocks again.
+    void accountLocked(int retryAfterSeconds);
+
     //! Every parsed server message, for generic consumers (admin panel).
     void jsonReceived(const QJsonObject &obj);
 

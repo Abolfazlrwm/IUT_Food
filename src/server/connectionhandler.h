@@ -9,6 +9,7 @@
 #include "sessionmanager.h"
 
 class DataBaseHandler;
+class LoginThrottle;
 struct ServerStats;
 
 //! One instance per connected client: parses newline-delimited JSON
@@ -33,6 +34,7 @@ public:
     //! encrypted transparently - the framing stays identical.
     explicit ConnectionHandler(QTcpSocket *socket, DataBaseHandler *dbHandler,
                                SessionManager *sessions, ServerStats *stats,
+                               LoginThrottle *loginThrottle,
                                QObject *parent = nullptr);
     ~ConnectionHandler() override;
 
@@ -82,9 +84,10 @@ private:
 
     QTcpSocket *m_socket;
     DataBaseHandler *m_dbHandler;
-    SessionManager *m_sessions; //!< shared across all connections
-    ServerStats *m_stats;       //!< shared across all connections
-    RateLimiter m_limiter;      //!< per-connection request budget
+    SessionManager *m_sessions;    //!< shared across all connections
+    ServerStats *m_stats;          //!< shared across all connections
+    LoginThrottle *m_loginThrottle; //!< v2.10: shared account lockout
+    RateLimiter m_limiter;         //!< per-connection request budget
 };
 
 #endif // CONNECTIONHANDLER_H

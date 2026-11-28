@@ -63,6 +63,13 @@ Client::Client(int userId, const QString &username,
             this, &Client::onServerVersionReceived);
     connect(&net, &NetworkManager::outdatedClientWarning,
             this, &Client::onOutdatedClient);
+    // v2.10: the server locked this account after repeated failed logins.
+    connect(&net, &NetworkManager::accountLocked, this, [this](int retryAfterSeconds) {
+        statusBar()->showMessage(QStringLiteral("این حساب پس از چند ورود ناموفق موقتاً قفل شده است؛ "
+                                                "حدود %1 دقیقه دیگر دوباره تلاش کنید.")
+                                     .arg(qMax(1, (retryAfterSeconds + 59) / 60)),
+                                 10'000);
+    });
     const QString announced = net.serverVersion();
     if (!announced.isEmpty()) // re-login into a kept window: restore the pin
         onServerVersionReceived(announced);

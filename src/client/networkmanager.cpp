@@ -210,6 +210,14 @@ void NetworkManager::onReadyRead()
                 m_sessionToken = obj.value(QLatin1String("session_token")).toString();
                 flushQueue(); // release the requests parked before the session
             }
+            // v2.10: a locked account is a server verdict the user should
+            // see, not a mysterious "wrong password" loop.
+            if (!obj.value(QLatin1String("success")).toBool()
+                && obj.value(QLatin1String("error")).toString()
+                       == QLatin1String("account_locked")) {
+                emit accountLocked(
+                    obj.value(QLatin1String("retry_after_seconds")).toInt());
+            }
             // v2.8: the login reply has named the server release since the
             // v2.7 wire handshake, but the client kept dropping the field.
             // It is now pinned to the status bar, and when the server

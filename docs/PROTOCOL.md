@@ -62,6 +62,18 @@ section (except `login`) requires a session token.
   server's, the reply carries `"warning": "outdated_client"`; login
   still succeeds and minor-version drift is tolerated silently.  The
   field is optional — older clients that never send it are unaffected.
+- **Account lockout (v2.10)** — after **5 consecutive failed logins**
+  for the same username, further attempts for the next **10 minutes**
+  are refused before the database is even consulted:
+  ```json
+  ← {"type": "response", "command": "login", "success": false,
+     "error": "account_locked", "retry_after_seconds": 600}
+  ```
+  The throttle is shared across all connections, so reconnecting does
+  not reset the count; a successful login resets it, attempts made
+  while locked do not extend the cooldown, and other usernames are
+  never affected.  Each refused attempt lands in the audit trail as
+  `login_throttled`.
 - Passwords are stored as salted PBKDF2-HMAC-SHA256 on the server
   (30 000 iterations); the raw password is only ever visible on the
   wire of this demo protocol (see Roadmap).
