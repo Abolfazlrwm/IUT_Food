@@ -8,6 +8,7 @@
 #include "restaurantmodel.h"
 
 #include <QCheckBox>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QVBoxLayout>
 
@@ -32,10 +33,21 @@ RestaurantListDialog::RestaurantListDialog(const QString &name, const QString &t
                 &RestaurantListDialog::populateModelFromDb);
     }
 
+    // v2.10: instant search over whatever this list is showing - pure
+    // client-side, so narrowing the list while typing costs no
+    // round-trip.  Works on top of the launcher's name/type/location
+    // filters and the favorites toggle, not instead of them.
+    m_searchEdit = new QLineEdit(this);
+    m_searchEdit->setPlaceholderText(QStringLiteral("🔍 جستجو در همین فهرست…"));
+    m_searchEdit->setClearButtonEnabled(true);
+    qobject_cast<QVBoxLayout *>(layout())->insertWidget(0, m_searchEdit);
+
     m_model = new RestaurantModel(this);
     ui->restaurantListView->setModel(m_model);
     ui->restaurantListView->setItemDelegate(new RestaurantDelegate(this));
     ui->restaurantListView->setSelectionMode(QAbstractItemView::SingleSelection);
+    connect(m_searchEdit, &QLineEdit::textChanged,
+            m_model, &RestaurantModel::setNameFilter);
 
     connect(ui->restaurantListView, &QListView::clicked,
             this, &RestaurantListDialog::onRestaurantItemClicked);

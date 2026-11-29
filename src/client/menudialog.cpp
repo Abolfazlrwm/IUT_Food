@@ -3,6 +3,7 @@
 #include "databasehandler.h"
 #include "menuitemwidget.h"
 
+#include <QLineEdit>
 #include <QPushButton>
 #include <QVBoxLayout>
 
@@ -31,6 +32,16 @@ MenuDialog::MenuDialog(int restaurantId, const QString &restaurantName,
                 this, &MenuDialog::toggleFavorite);
         refreshFavoriteButton();
     }
+
+    // v2.10: instant search over the dishes.  Rows keep their name in
+    // Qt::UserRole so the filter never has to reach into the widgets.
+    m_searchEdit = new QLineEdit(this);
+    m_searchEdit->setPlaceholderText(QStringLiteral("🔍 جستجوی غذا در این منو…"));
+    m_searchEdit->setClearButtonEnabled(true);
+    ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->menuListWidget),
+                                     m_searchEdit);
+    connect(m_searchEdit, &QLineEdit::textChanged,
+            this, &MenuDialog::applyMenuFilter);
 
     populateMenuItems();
 }
@@ -80,6 +91,25 @@ void MenuDialog::populateMenuItems()
         connect(widget, &MenuItemWidget::addToCartRequested, this, &MenuDialog::itemAddedToCart);
 
         item->setSizeHint(widget->sizeHint());
+        item->setData(Qt::UserRole, food.name);
         ui->menuListWidget->setItemWidget(item, widget);
+    }
+    applyMenuFilter();
+}
+
+void MenuDialog::applyMenuFilter()
+{
+    // Same forgiving matching as the restaurant list: strip the ZWNJ
+    // and the RTL mark, ignore case, "contains".
+    QString needle = m_searchEdit ? m_searchEdit->text().trimmed() : QString();
+    needle.remove(QChar(0x200C)); // ZWNJ
+    needle.remove(QChar(0x200F)); // RLM
+    const bool showAll = needle.isEmpty();
+    for (int row = 0; row < ui->menuListWidget->count(); ++row) {
+        QString name = ui->menuListWidget->item(row)->data(Qt::UserRole).toString();
+        name.remove(QChar(0x200C));
+        name.remove(QChar(0x200F));
+        ui->menuListWidget->item(row)->setHidden(
+            !showAll && !name.contains(needle, Qt::CaseInsensitive));
     }
 }

@@ -7,6 +7,7 @@
 class DataBaseHandler;
 class RestaurantModel;
 class QCheckBox;
+class QLineEdit;
 
 namespace Ui { class RestaurantListDialog; }
 
@@ -40,6 +41,7 @@ private:
     QString m_locationFilter;
     int m_userId;
     QCheckBox *m_favOnlyCheck = nullptr;
+    QLineEdit *m_searchEdit = nullptr; //!< v2.10: instant in-list search
 };
 
 #endif // RESTAURANTLISTDIALOG_H
