@@ -8,6 +8,7 @@
 #include "orderstatus.h"
 #include "ordertrackerdialog.h"
 #include "profilepanel.h"
+#include "reservation.h"
 #include "restaurantlistdialog.h"
 #include "shoppingcart.h"
 #include "shoppingcartpopup.h"
@@ -217,6 +218,21 @@ void Client::onShowCheckoutDialog()
     orderData[QLatin1String("payment_method")] = paymentMethod;
     orderData[QLatin1String("created_at")] =
         QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd hh:mm:ss"));
+
+    // v2.11: optional pickup-slot reservation.  The dialog clamps the
+    // picker, so this is a belt-and-braces re-check of the same rules
+    // the server applies to protocol-placed orders.
+    const QString scheduledFor = checkoutDialog.scheduledForIso();
+    if (!scheduledFor.isEmpty()) {
+        const ReservationCheck reservation =
+            validateReservation(QDateTime::currentDateTime(), scheduledFor);
+        if (!reservation.ok) {
+            QMessageBox::warning(this, QStringLiteral("رزرو سفارش"),
+                                 reservation.message);
+            return;
+        }
+        orderData[QLatin1String("scheduled_for")] = reservation.normalized;
+    }
 
     const int newOrderId = m_dbHandler->createNewOrder(orderData);
     if (newOrderId <= 0) {

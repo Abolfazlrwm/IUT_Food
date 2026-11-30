@@ -112,6 +112,7 @@ bool DataBaseHandler::createTables()
         " total_price REAL DEFAULT 0,"
         " status TEXT NOT NULL DEFAULT 'pending',"
         " created_at TEXT,"
+        " scheduled_for TEXT DEFAULT '',"
         " review_submitted INTEGER DEFAULT 0,"
         " FOREIGN KEY(restaurant_id) REFERENCES users(id) ON DELETE CASCADE,"
         " FOREIGN KEY(customer_id)  REFERENCES users(id) ON DELETE CASCADE)",
@@ -190,6 +191,10 @@ bool DataBaseHandler::createTables()
                        QStringLiteral("coupon_code TEXT DEFAULT ''"));
     addColumnIfMissing(QStringLiteral("orders"),
                        QStringLiteral("payment_method TEXT NOT NULL DEFAULT 'cash'"));
+    // Schema v4 (v2.11): scheduled reservations carry their pickup slot
+    // on the order row itself; empty string = the ordinary order-now flow.
+    addColumnIfMissing(QStringLiteral("orders"),
+                       QStringLiteral("scheduled_for TEXT DEFAULT ''"));
     return true;
 }
 
@@ -646,7 +651,8 @@ QSqlQuery DataBaseHandler::readAllOrders()
 QSqlQuery DataBaseHandler::getOrdersForRestaurant(int restaurantId)
 {
     QSqlQuery &q = statement(QStringLiteral(
-        "SELECT o.id, o.restaurant_id, o.status, o.total_price, o.created_at, u.username "
+        "SELECT o.id, o.restaurant_id, o.status, o.total_price, o.created_at, "
+        "o.scheduled_for, u.username "
         "FROM orders o JOIN users u ON o.customer_id = u.id "
         "WHERE o.restaurant_id = :r ORDER BY o.id DESC"));
     q.bindValue(QStringLiteral(":r"), restaurantId);
@@ -658,7 +664,7 @@ QSqlQuery DataBaseHandler::getOrdersForCustomer(int customerId)
 {
     QSqlQuery &q = statement(QStringLiteral(
         "SELECT o.id, o.status, o.total_price, o.created_at, o.review_submitted, "
-        "o.discount, o.coupon_code, o.payment_method, "
+        "o.discount, o.coupon_code, o.payment_method, o.scheduled_for, "
         "u.name AS restaurant_name "
         "FROM orders o JOIN users u ON o.restaurant_id = u.id "
         "WHERE o.customer_id = :c ORDER BY o.id DESC"));
@@ -694,8 +700,8 @@ int DataBaseHandler::createNewOrder(const QJsonObject &orderData)
     QSqlQuery q(m_db);
     q.prepare(QStringLiteral(
         "INSERT INTO orders (restaurant_id, customer_id, total_price, status, created_at, "
-        "discount, coupon_code, payment_method) "
-        "VALUES (:r, :c, :t, :s, :a, :d, :cc, :pm)"));
+        "discount, coupon_code, payment_method, scheduled_for) "
+        "VALUES (:r, :c, :t, :s, :a, :d, :cc, :pm, :sf)"));
     q.bindValue(QStringLiteral(":r"), orderData[QLatin1String("restaurant_id")].toInt());
     q.bindValue(QStringLiteral(":c"), orderData[QLatin1String("customer_id")].toInt());
     q.bindValue(QStringLiteral(":t"), orderData[QLatin1String("total_price")].toDouble());
@@ -706,6 +712,8 @@ int DataBaseHandler::createNewOrder(const QJsonObject &orderData)
     q.bindValue(QStringLiteral(":cc"), orderData[QLatin1String("coupon_code")].toString());
     const QString pm = orderData[QLatin1String("payment_method")].toString();
     q.bindValue(QStringLiteral(":pm"), pm.isEmpty() ? QStringLiteral("cash") : pm);
+    q.bindValue(QStringLiteral(":sf"),
+                orderData[QLatin1String("scheduled_for")].toString());
     if (!q.exec()) {
         qWarning() << "createNewOrder failed:" << q.lastError().text();
         return -1;

@@ -3,7 +3,10 @@
 #include "databasehandler.h"
 #include "shoppingcart.h"
 
+#include <QCheckBox>
 #include <QComboBox>
+#include <QDateTimeEdit>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -40,6 +43,28 @@ CheckoutDialog::CheckoutDialog(ShoppingCart *cart, int userId, DataBaseHandler *
     connect(ui->buttonBox, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(ui->buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
+    // v2.11: optional pickup-slot reservation.  The picker is clamped to
+    // the same window the server enforces (30 minutes .. 7 days ahead),
+    // so a valid choice here is never rejected on the wire.
+    auto *scheduleRow = new QHBoxLayout;
+    m_scheduleCheck = new QCheckBox(QStringLiteral("🕒 رزرو برای زمان دیگر"), this);
+    m_scheduleCheck->setCursor(Qt::PointingHandCursor);
+    m_scheduleEdit = new QDateTimeEdit(this);
+    m_scheduleEdit->setCalendarPopup(true);
+    m_scheduleEdit->setDisplayFormat(QStringLiteral("yyyy-MM-dd HH:mm"));
+    m_scheduleEdit->setEnabled(false);
+    m_scheduleEdit->setMinimumDateTime(QDateTime::currentDateTime().addSecs(30 * 60));
+    m_scheduleEdit->setMaximumDateTime(QDateTime::currentDateTime().addDays(7));
+    m_scheduleEdit->setDateTime(QDateTime::currentDateTime().addSecs(2 * 60 * 60));
+    scheduleRow->addWidget(m_scheduleCheck);
+    scheduleRow->addWidget(m_scheduleEdit, 1);
+    // buttonBox is the last child of verticalLayout, so inserting the
+    // schedule row at its index parks the row right above the buttons.
+    auto *vertical = static_cast<QVBoxLayout *>(ui->verticalLayout);
+    vertical->insertLayout(vertical->indexOf(ui->buttonBox), scheduleRow);
+    connect(m_scheduleCheck, &QCheckBox::toggled,
+            this, &CheckoutDialog::onScheduleToggled);
+
     refreshTotals();
 }
 
@@ -52,6 +77,20 @@ QString CheckoutDialog::paymentMethod() const
 {
     return (ui->paymentCombo->currentIndex() == 1)
                ? QStringLiteral("wallet") : QStringLiteral("cash");
+}
+
+QString CheckoutDialog::scheduledForIso() const
+{
+    if (!m_scheduleCheck || !m_scheduleCheck->isChecked())
+        return QString();
+    return m_scheduleEdit->dateTime().toString(QStringLiteral("yyyy-MM-ddTHH:mm"));
+}
+
+void CheckoutDialog::onScheduleToggled(bool checked)
+{
+    m_scheduleEdit->setEnabled(checked);
+    if (checked)
+        m_scheduleEdit->setFocus();
 }
 
 double CheckoutDialog::finalTotal() const

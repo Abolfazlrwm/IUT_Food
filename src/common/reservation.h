@@ -1,0 +1,53 @@
+#ifndef RESERVATION_H
+#define RESERVATION_H
+
+#include <QDateTime>
+#include <QString>
+
+//! Rules for the v2.11 scheduled reservations: an order may be placed
+//! NOW for a pickup window in the future, the way the university
+//! food-automation suites reserve meals up to a week ahead.
+//!
+//! The clock is injected so the rules are deterministic and directly
+//! unit-testable.  Both the server (`place_order`) and the client
+//! (checkout dialog) run the same check - the server stays the
+//! authority, the client only wants the same error message its user
+//! would get from the wire.
+struct ReservationCheck
+{
+    bool ok = false;
+    QString message;    //!< Persian explanation when !ok
+    QString normalized; //!< canonical "yyyy-MM-ddTHH:mm" when ok
+};
+
+inline ReservationCheck validateReservation(const QDateTime &now, const QString &raw,
+                                            int minLeadMinutes = 30, int horizonDays = 7)
+{
+    ReservationCheck check;
+    const QString text = raw.trimmed();
+
+    QDateTime when = QDateTime::fromString(text, Qt::ISODate);
+    if (!when.isValid())
+        when = QDateTime::fromString(text, QStringLiteral("yyyy-MM-dd HH:mm"));
+    if (!when.isValid()) {
+        check.message = QStringLiteral("قالب زمان رزرو درست نیست؛ مثلاً: 2026-12-05T12:30");
+        return check;
+    }
+
+    if (when < now.addSecs(minLeadMinutes * 60)) {
+        check.message = QStringLiteral("رزرو باید دست‌کم %1 دقیقه بعد از الآن باشد.")
+                            .arg(minLeadMinutes);
+        return check;
+    }
+    if (when > now.addDays(horizonDays)) {
+        check.message = QStringLiteral("رزرو بیشتر از %1 روز آینده امکان‌پذیر نیست.")
+                            .arg(horizonDays);
+        return check;
+    }
+
+    check.ok = true;
+    check.normalized = when.toString(QStringLiteral("yyyy-MM-ddTHH:mm"));
+    return check;
+}
+
+#endif // RESERVATION_H

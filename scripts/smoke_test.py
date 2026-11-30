@@ -12,6 +12,7 @@ with --tls-cert/--tls-key), plus two extra checks for the handshake
 itself.  `--port` points it at a non-default port.
 """
 import argparse
+import datetime
 import json
 import socket
 import ssl
@@ -219,6 +220,33 @@ def main():
                           "total_price": 1000, "items": []})
     check("order for a foreign customer_id forbidden",
           r.get("success") is False and r.get("error") == "forbidden", str(r)[:90])
+
+    # ---- scheduled reservation (v2.11) --------------------------------------
+    soon = (datetime.datetime.now() + datetime.timedelta(hours=2)).isoformat(timespec="minutes")
+    r = customer.request({"command": "place_order",
+                          "customer_id": customer_id,
+                          "restaurant_id": pizza["id"],
+                          "total_price": 300000,
+                          "items": [{"id": 5, "name": "پیتزا پپرونی",
+                                     "price": 320000, "quantity": 1}],
+                          "scheduled_for": soon})
+    check("scheduled reservation accepted",
+          r.get("success") is True and r.get("scheduled_for") == soon,
+          str(r)[:90])
+    r = customer.request({"command": "place_order",
+                          "customer_id": customer_id,
+                          "restaurant_id": pizza["id"],
+                          "total_price": 1000,
+                          "items": [{"id": 5, "name": "پیتزا پپرونی",
+                                     "price": 320000, "quantity": 1}],
+                          "scheduled_for": "2020-01-01T12:00"})
+    check("past pickup slot rejected",
+          r.get("success") is False and r.get("error") == "invalid_schedule",
+          str(r)[:90])
+    r = admin.request({"command": "get_orders"})
+    reserved = [o for o in r["data"] if o.get("scheduled_for") == soon]
+    check("reserved pickup slot visible in get_orders", len(reserved) == 1,
+          str(r["data"])[:90])
 
     # ---- restaurant-scoped order list -------------------------------------
     r = admin.request({"command": "get_orders", "restaurant_id": pizza["id"]})

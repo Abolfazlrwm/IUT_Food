@@ -47,6 +47,16 @@ void ProfilePanel::refreshHistory()
         QString displayText = QStringLiteral("سفارش #%1 — %2 — وضعیت: %3")
                                   .arg(orderId)
                                   .arg(restaurant, OrderStatus::toPersian(status));
+        const QString scheduledFor =
+            query.value(QStringLiteral("scheduled_for")).toString();
+        if (!scheduledFor.isEmpty()) {
+            const QDateTime pickup =
+                QDateTime::fromString(scheduledFor, Qt::ISODate);
+            displayText += QStringLiteral(" — 🕒 تحویل رزروشده: %1")
+                               .arg(pickup.isValid()
+                                        ? pickup.toString(QStringLiteral("MM-dd hh:mm"))
+                                        : scheduledFor);
+        }
         if (discount > 0)
             displayText += QStringLiteral(" — 🎟 تخفیف: %1 تومان")
                                .arg(QString::number(discount, 'f', 0));
