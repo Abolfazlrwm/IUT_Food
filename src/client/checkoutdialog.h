@@ -3,6 +3,8 @@
 
 #include <QDialog>
 
+class QDateTimeEdit;
+class QCheckBox;
 class ShoppingCart;
 class DataBaseHandler;
 
@@ -14,6 +16,10 @@ namespace Ui { class CheckoutDialog; }
  * v2 additions: coupon codes (validated live against the coupons table)
  * and wallet payment with a visible balance check - the OK button stays
  * disabled while the wallet cannot cover the discounted total.
+ *
+ * v2.11 addition: an optional pickup-slot reservation ("رزرو برای زمان
+ * دیگر") with a calendar picker clamped to the same rules the server
+ * enforces - at least 30 minutes ahead, at most a week out.
  */
 class CheckoutDialog : public QDialog
 {
@@ -28,10 +34,14 @@ public:
     double discount() const { return m_discount; }
     //! "cash" or "wallet"
     QString paymentMethod() const;
+    //! Canonical "yyyy-MM-ddTHH:mm" when the order is a scheduled
+    //! reservation, empty for the ordinary order-now flow.
+    QString scheduledForIso() const;
 
 private slots:
     void onApplyCoupon();
     void refreshTotals();
+    void onScheduleToggled(bool checked);
 
 private:
     double finalTotal() const;
@@ -43,6 +53,8 @@ private:
     double m_discount = 0.0;
     int m_couponId = -1;
     QString m_couponCode;
+    class QCheckBox *m_scheduleCheck = nullptr;
+    class QDateTimeEdit *m_scheduleEdit = nullptr;
 };
 
 #endif // CHECKOUTDIALOG_H

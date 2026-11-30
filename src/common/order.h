@@ -16,6 +16,9 @@ struct Order
     QString status;
     double totalPrice = 0.0;
     QDateTime createdAt;
+    //! v2.11: pickup slot for scheduled reservations, canonical
+    //! "yyyy-MM-ddTHH:mm"; empty for the ordinary order-now flow.
+    QString scheduledFor;
     QList<FoodItem> items;
 };
 

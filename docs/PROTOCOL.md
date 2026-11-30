@@ -182,6 +182,30 @@ With `payment_method: "wallet"` the deduction is atomic; an insufficient
 balance answers `success: false` + `"error": "موجودی کیف پول کافی نیست."`
 and the just-created order is marked `cancelled`.
 
+**Scheduled reservations (v2.11, optional)** — add a `scheduled_for`
+field and the order becomes a reservation for a future pickup slot
+instead of an order-now request:
+```json
+→ {"command": "place_order", "customer_id": 2, "restaurant_id": 4,
+   "total_price": 300000,
+   "items": [{"id": 5, "name": "پیتزا پپرونی", "price": 320000, "quantity": 1}],
+   "scheduled_for": "2026-12-05T12:30"}
+
+← {"type": "response", "command": "place_order", "success": true,
+   "order_id": 9, "total_price": 300000,
+   "scheduled_for": "2026-12-05T12:30"}
+```
+- the slot is validated server-side: at least **30 minutes** ahead, at
+  most **7 days** out, ISO form `yyyy-MM-ddTHH:mm` (a space-separated
+  form is accepted and normalized to ISO)
+- a rejected slot answers `success: false` + `"error": "invalid_schedule"`
+  plus a Persian `"message"` explaining which rule tripped
+- the canonical slot rides on the order row and comes back in
+  `get_orders` / `get_orders_for_restaurant`; ordinary orders carry no
+  `scheduled_for`
+- the desktop checkout exposes the same rules through a calendar picker
+  clamped to the valid window (`checkoutdialog.cpp`)
+
 ### `notify_order_placed`
 Clients that write orders to the shared database directly (offline-first)
 use this **informational broadcast** so the other live sessions learn

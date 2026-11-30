@@ -111,10 +111,11 @@ void RestaurantWindow::setupUi()
     auto *ordersTab = new QWidget();
     auto *ordersLayout = new QVBoxLayout(ordersTab);
 
-    m_ordersTable = new QTableWidget(0, 5);
+    m_ordersTable = new QTableWidget(0, 6);
     m_ordersTable->setHorizontalHeaderLabels({QStringLiteral("#"), QStringLiteral("مشتری"),
                                               QStringLiteral("وضعیت"), QStringLiteral("مبلغ (تومان)"),
-                                              QStringLiteral("زمان ثبت")});
+                                              QStringLiteral("زمان ثبت"),
+                                              QStringLiteral("زمان تحویل رزرو")});
     m_ordersTable->setColumnHidden(0, true);
     m_ordersTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     m_ordersTable->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -273,6 +274,13 @@ void RestaurantWindow::updateOrdersView()
         m_ordersTable->setItem(row, 3, new QTableWidgetItem(QString::number(order.totalPrice)));
         // The "Created At" column stayed empty in the original build.
         m_ordersTable->setItem(row, 4, new QTableWidgetItem(order.createdAt.toString(QStringLiteral("yyyy-MM-dd hh:mm"))));
+        // v2.11: the reserved pickup slot, when the customer scheduled
+        // the order instead of wanting it right away.
+        const QString pickup = order.scheduledFor.isEmpty()
+            ? QStringLiteral("—")
+            : QDateTime::fromString(order.scheduledFor, Qt::ISODate)
+                  .toString(QStringLiteral("MM-dd hh:mm"));
+        m_ordersTable->setItem(row, 5, new QTableWidgetItem(pickup));
 
         if (order.id == selectedOrderId)
             m_ordersTable->selectRow(row);

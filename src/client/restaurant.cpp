@@ -112,6 +112,7 @@ void Restaurant::loadOrdersFromDB()
         order.status = query.value(QStringLiteral("status")).toString();
         order.totalPrice = query.value(QStringLiteral("total_price")).toDouble();
         order.createdAt = query.value(QStringLiteral("created_at")).toDateTime();
+        order.scheduledFor = query.value(QStringLiteral("scheduled_for")).toString();
         order.restaurantId = id;
         m_orders.append(order);
         if (lastCustomerName.isEmpty())

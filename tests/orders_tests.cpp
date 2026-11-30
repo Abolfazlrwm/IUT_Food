@@ -6,6 +6,7 @@
 
 #include "databasehandler.h"
 #include "orderstatus.h"
+#include "reservation.h"
 
 class OrdersTests : public QObject
 {
@@ -195,6 +196,67 @@ private slots:
         QVERIFY(pragma.next());
         // synchronous=NORMAL (1) - FULL (2) is only for the rollback journal.
         QCOMPARE(pragma.value(0).toInt(), 1);
+    }
+
+    //! v2.11: the reservation rules a protocol client runs into -
+    //! malformed input, the 30-minute lead, the one-week horizon and
+    //! the canonical form everything downstream stores.
+    void reservationRulesAreEnforced()
+    {
+        const QDateTime now(QDate(2026, 12, 1), QTime(18, 0));
+
+        ReservationCheck check = validateReservation(now, QStringLiteral("tomorrow noon"));
+        QVERIFY(!check.ok);
+        QVERIFY(!check.message.isEmpty());
+
+        // under the 30-minute lead
+        check = validateReservation(now, QStringLiteral("2026-12-01T18:10"));
+        QVERIFY(!check.ok);
+        check = validateReservation(now, QStringLiteral("2026-12-01T18:31"));
+        QVERIFY(!check.ok);
+
+        // the sweet spot: two hours ahead, normalized to minutes
+        check = validateReservation(now, QStringLiteral("2026-12-01T20:00"));
+        QVERIFY(check.ok);
+        QCOMPARE(check.normalized, QStringLiteral("2026-12-01T20:00"));
+
+        // the space-separated form is accepted too and normalized to ISO
+        check = validateReservation(now, QStringLiteral("2026-12-05 13:45"));
+        QVERIFY(check.ok);
+        QCOMPARE(check.normalized, QStringLiteral("2026-12-05T13:45"));
+
+        // beyond the one-week horizon
+        check = validateReservation(now, QStringLiteral("2026-12-12T12:00"));
+        QVERIFY(!check.ok);
+        check = validateReservation(now, QStringLiteral("2026-12-08T12:00"));
+        QVERIFY(check.ok);
+    }
+
+    //! v2.11: the pickup slot rides on the order row and comes back in
+    //! the customer history; ordinary orders keep it empty.
+    void scheduledOrderRoundTrip()
+    {
+        auto &db = DataBaseHandler::instance();
+        QJsonObject orderData;
+        orderData[QLatin1String("restaurant_id")] = restaurantId();
+        orderData[QLatin1String("customer_id")] = customerId();
+        orderData[QLatin1String("total_price")] = 120'000.0;
+        orderData[QLatin1String("status")] = QString(OrderStatus::Pending);
+        orderData[QLatin1String("created_at")] = QStringLiteral("2026-12-01 18:00:00");
+        orderData[QLatin1String("scheduled_for")] = QStringLiteral("2026-12-03T12:30");
+        const int scheduledId = db.createNewOrder(orderData);
+        QVERIFY(scheduledId > 0);
+
+        QSqlQuery history = db.getOrdersForCustomer(customerId());
+        bool seenScheduled = false;
+        while (history.next()) {
+            if (history.value(QStringLiteral("id")).toInt() != scheduledId)
+                continue;
+            QCOMPARE(history.value(QStringLiteral("scheduled_for")).toString(),
+                     QStringLiteral("2026-12-03T12:30"));
+            seenScheduled = true;
+        }
+        QVERIFY(seenScheduled);
     }
 };
 

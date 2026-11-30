@@ -4,6 +4,7 @@
 #include "logger.h"
 #include "loginthrottle.h"
 #include "orderstatus.h"
+#include "reservation.h"
 #include "server.h"
 #include "version.h"
 
@@ -379,6 +380,12 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             o[QLatin1String("status")] = q.value(QStringLiteral("status")).toString();
             o[QLatin1String("total_price")] = q.value(QStringLiteral("total_price")).toDouble();
             o[QLatin1String("created_at")] = q.value(QStringLiteral("created_at")).toString();
+            if (q.record().indexOf(QStringLiteral("scheduled_for")) >= 0) {
+                const QString scheduledFor =
+                    q.value(QStringLiteral("scheduled_for")).toString();
+                if (!scheduledFor.isEmpty())
+                    o[QLatin1String("scheduled_for")] = scheduledFor;
+            }
             arr.append(o);
         }
         response[QLatin1String("data")] = arr;
@@ -506,6 +513,10 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             order[QLatin1String("status")] = query.value(QStringLiteral("status")).toString();
             order[QLatin1String("total_price")] = query.value(QStringLiteral("total_price")).toDouble();
             order[QLatin1String("created_at")] = query.value(QStringLiteral("created_at")).toString();
+            const QString scheduledFor =
+                query.value(QStringLiteral("scheduled_for")).toString();
+            if (!scheduledFor.isEmpty())
+                order[QLatin1String("scheduled_for")] = scheduledFor;
             data.append(order);
         }
         response[QLatin1String("success")] = true;
@@ -581,6 +592,28 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         orderData[QLatin1String("created_at")] =
             QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd hh:mm:ss"));
 
+        // v2.11: optional scheduled reservation.  The server decides what
+        // counts as a valid pickup slot - at least half an hour ahead,
+        // within the coming week - and stores the canonical form, so
+        // every dashboard renders the same string.
+        QString scheduledFor;
+        const QString rawSchedule =
+            request.value(QLatin1String("scheduled_for")).toString().trimmed();
+        if (!rawSchedule.isEmpty()) {
+            const ReservationCheck reservation =
+                validateReservation(QDateTime::currentDateTime(), rawSchedule);
+            if (!reservation.ok) {
+                response[QLatin1String("success")] = false;
+                response[QLatin1String("error")] = QLatin1String("invalid_schedule");
+                response[QLatin1String("message")] = reservation.message;
+                sendJson(response);
+                return;
+            }
+            scheduledFor = reservation.normalized;
+            orderData.remove(QLatin1String("scheduled_for"));
+            orderData[QLatin1String("scheduled_for")] = scheduledFor;
+        }
+
         // Optional coupon: validated + consumed server-side, the discount
         // is stored with the order so every dashboard sees the same number.
         const QString couponCode = request.value(QLatin1String("coupon_code")).toString().trimmed();
@@ -620,6 +653,8 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         response[QLatin1String("success")] = itemsSaved;
         response[QLatin1String("order_id")] = orderId;
         response[QLatin1String("total_price")] = total;
+        if (!scheduledFor.isEmpty())
+            response[QLatin1String("scheduled_for")] = scheduledFor;
         if (itemsSaved) {
             QJsonObject auditExtra{
                 {QStringLiteral("order_id"), orderId},
@@ -627,6 +662,8 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
                 {QStringLiteral("ip"), peerAddress()}};
             if (!couponCode.isEmpty())
                 auditExtra[QStringLiteral("coupon")] = couponCode;
+            if (!scheduledFor.isEmpty())
+                auditExtra[QStringLiteral("scheduled_for")] = scheduledFor;
             AUDIT(QStringLiteral("order_placed"), session.username, auditExtra);
         }
 
