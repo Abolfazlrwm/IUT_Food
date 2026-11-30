@@ -212,8 +212,13 @@ private slots:
         // under the 30-minute lead
         check = validateReservation(now, QStringLiteral("2026-12-01T18:10"));
         QVERIFY(!check.ok);
-        check = validateReservation(now, QStringLiteral("2026-12-01T18:31"));
+        check = validateReservation(now, QStringLiteral("2026-12-01T18:29"));
         QVERIFY(!check.ok);
+
+        // exactly on the lead: accepted - the rule is "at least 30
+        // minutes", so minute 30 itself is inside the window
+        check = validateReservation(now, QStringLiteral("2026-12-01T18:30"));
+        QVERIFY(check.ok);
 
         // the sweet spot: two hours ahead, normalized to minutes
         check = validateReservation(now, QStringLiteral("2026-12-01T20:00"));
