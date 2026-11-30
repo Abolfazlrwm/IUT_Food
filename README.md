@@ -186,6 +186,10 @@ stateDiagram-v2
 ```
 
 The full JSON command reference lives in [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
+Wondering how this stacks up against the campus food-automation suites
+and the delivery apps?  [`docs/COMPARISON.md`](docs/COMPARISON.md) has
+the honest field notes - what they do better, what we do better, and
+what v2.10 borrowed from them.
 
 ## 🗄 Database
 
