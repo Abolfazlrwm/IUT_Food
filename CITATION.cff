@@ -17,7 +17,7 @@ abstract: >-
   a Qt Widgets desktop client (restaurants, menus, wallet, coupons,
   live order tracking, reviews, admin console with CSV export) and a
   TCP server speaking newline-delimited JSON over optional TLS, with
-  session-token auth, PBKDF2 password hashing, rate limiting, login lockout, SQLite
+  session-token auth, PBKDF2 password hashing, rate limiting, login lockout, scheduled reservations, SQLite
   storage (WAL), rolling backups, a JSONL audit trail and Prometheus
   metrics. Ships for Windows, Linux, macOS and Android.
 keywords:
@@ -29,5 +29,5 @@ keywords:
   - food-ordering
   - campus
 license: MIT
-version: 2.10.0
-date-released: "2026-11-25"
+version: 2.11.0
+date-released: "2026-11-30"
