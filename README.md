@@ -82,6 +82,9 @@ closing the client stops the demo and restores your data. Variants:
   usage limits and expiry; admins manage them, customers redeem them at checkout
 - 🚦 **Live order tracking** — a real-time pipeline widget (`placed → confirmed → shipped
   → delivered`) that updates in place as the restaurant works on the order
+- 📅 **Scheduled reservations (v2.11)** — tick "رزرو برای زمان دیگر" at checkout and pick
+  a future pickup slot (30-minute minimum lead, up to a week ahead); the server validates
+  the slot, the order row carries it, and the restaurant dashboard + order history show it
 - 🔄 **One-click reorder** — push a previous order's dishes back into the cart
 - ⭐ **Favorites** — bookmark restaurants and filter the list down to them
 
@@ -348,7 +351,7 @@ driven by the new `--healthcheck` probe (a `ping` round trip), so
 
 ## 🧪 Tests
 
-### Unit tests — fourteen Qt Test suites, 73 cases
+### Unit tests — fifteen Qt Test suites, 82 cases
 
 The business rules are covered by Qt Test suites that run against a scratch SQLite
 database (and one suite against the official RFC vectors):
@@ -357,10 +360,11 @@ database (and one suite against the official RFC vectors):
 |---|---|
 | `passwordhasher_tests` | PBKDF2-HMAC-SHA256 against the **official RFC vectors**, salt uniqueness, tampering rejection |
 | `ratelimiter_tests` | token-bucket burst, refill, cap and flood shedding |
+| `loginthrottle_tests` (v2.10) | five-failure lockout, cooldown expiry, per-account isolation, no lock extension under flood |
 | `session_tests` | 256-bit token minting, sliding expiry, logout revocation, sweeping, store cap |
 | `wallet_tests` | atomic payment, overdraw rejection, transaction audit log |
 | `coupon_tests` | percent/amount math, min-order, expiry, usage limits |
-| `orders_tests` | canonical status machine, item snapshots, cancel path |
+| `orders_tests` | canonical status machine, item snapshots, cancel path, **reservation rules + scheduled-order round trip (v2.11)** |
 | `users_tests` | registration/login, blocking, **transparent legacy-hash migration** |
 | `tls_tests` | TLS handshake against the bundled certificate, encrypted login/wallet round-trip, chat broadcast over TLS, plain-text clients rejected |
 | `logger_tests` | level filtering, size-based rotation generations, stderr-only fallback, level parser |
@@ -371,12 +375,12 @@ database (and one suite against the official RFC vectors):
 | `handshake_tests` (v2.7) | ping/pong with version, login version fields, outdated-client warning (real server) |
 
 ```bash
-ctest --test-dir build --output-on-failure    # 14 suites, 73 cases
+ctest --test-dir build --output-on-failure    # 15 suites, 82 cases
 # or, with the presets:
 ctest --preset linux-release
 ```
 
-### End-to-end smoke test — 53 protocol checks
+### End-to-end smoke test — 58 protocol checks
 
 `scripts/smoke_test.py` speaks the wire protocol against a running server and exercises
 every command — login and session tokens, filters, menu, ordering, status pushes, chat
@@ -471,6 +475,8 @@ IUT-Food/
 - [x] Prometheus /metrics endpoint, Docker HEALTHCHECK and the client-side version handshake display (v2.7)
 - [x] One-command demo (`scripts/run_demo.sh`), permanent connection/version status bar and desktop UX polish (v2.8)
 - [x] Windows zip, Linux tarball + self-contained deb, macOS DMG and an Android APK from the same tag (v2.9)
+- [x] Account lockout + instant search, borrowed from the campus-food comparison pass (v2.10)
+- [x] Scheduled reservations with pickup slots, the university suites' signature feature (v2.11)
 - [ ] Per-order chat rooms instead of global broadcast
 - [ ] WebSocket transport option
 - [ ] Telegram bot for order notifications

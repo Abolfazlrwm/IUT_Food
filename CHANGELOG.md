@@ -3,6 +3,33 @@
 All notable changes to IUT-Food are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly loosely).
 
+## [2.11.0] — 2026-11-30
+
+The "reserve Wednesday's lunch on Monday" release: scheduled
+reservations, the feature the university food-automation suites always
+had and the v2.10 comparison pass flagged as the next one to borrow.
+
+### Added
+- 📅 **Scheduled reservations with pickup slots** — the checkout grew a
+  "🕒 رزرو برای زمان دیگر" toggle with a calendar picker clamped to the
+  same rules the server enforces: at least **30 minutes** ahead, at
+  most **7 days** out.  On the wire, `place_order` takes an optional
+  `scheduled_for` (`yyyy-MM-ddTHH:mm`); a slot that breaks the rules
+  answers `invalid_schedule` with a Persian explanation before any row
+  is written.  The canonical slot is stored on the order row (schema
+  v4 migration `scheduled_for`), echoed in the reply, and shows up in
+  `get_orders`, the restaurant dashboard (new "زمان تحویل رزرو"
+  column) and the customer's history ("🕒 تحویل رزروشده: …").
+- 🧪 `orders_tests` grew two suites: the reservation rules (malformed
+  input, lead time, horizon, normalization) and a scheduled-order
+  round trip through the database.
+
+### Changed
+- `smoke_test.py` places a real reservation and re-reads it through
+  `get_orders`; a past slot is probed too and must be refused.
+- `docs/PROTOCOL.md` §3 documents the `scheduled_for` contract.
+- `docs/COMPARISON.md` moves the reservations row to "shipped".
+
 ## [2.10.0] — 2026-11-25
 
 The "know the neighbours" release: a review pass over the products

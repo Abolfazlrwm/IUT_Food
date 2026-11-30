@@ -30,11 +30,11 @@ table, kiosk mode, meal-plan integration.
 
 ## What they do that IUT-Food didn't (v2.9 and earlier)
 
-| Gap | Who has it | v2.10 status |
+| Gap | Who has it | status |
 | --- | --- | --- |
-| Instant search inside the restaurant list and menus | delivery apps | **shipped** - live, ZWNJ-tolerant, no extra round-trips |
-| Account lockout on repeated failed logins | university suites | **shipped** - 5 failures → 10-minute cooldown, audited |
-| Scheduled reservations with pickup slots | university suites | designed, not shipped (needs an orders-schema bump) |
+| Instant search inside the restaurant list and menus | delivery apps | **shipped in v2.10** - live, ZWNJ-tolerant, no extra round-trips |
+| Account lockout on repeated failed logins | university suites | **shipped in v2.10** - 5 failures → 10-minute cooldown, audited |
+| Scheduled reservations with pickup slots | university suites | **shipped in v2.11** - reserve up to a week ahead, 30-minute minimum lead, validated server-side |
 | QR / table ordering | campus SaaS | out of scope for a client/server app without kiosk hardware |
 | Wallet top-up through a bank gateway | both | out of scope - no PSP to test against; `charge_wallet` stays admin-op |
 
@@ -72,11 +72,11 @@ and none of the commercial systems can offer it.
 
 ## Still on the list (deliberately, not forgotten)
 
-- **Scheduled reservations** - reserve Wednesday's lunch on Monday and
-  pick it up in the 12:00-13:00 window; the university suites' most
-  used feature.  It wants an `orders` schema bump (a
-  `scheduled_for` column plus validation), so it lands as its own
-  release rather than a rushed rider on this one.
+- ~~**Scheduled reservations**~~ - **shipped in v2.11**: the checkout
+  grew a "رزرو برای زمان دیگر" picker, the server validates the slot
+  (30-minute lead, one-week horizon) and every dashboard shows the
+  reserved pickup time.  Meal-plan templates (the suites' fixed weekly
+  menus with per-day dishes) stay on the list.
 - **Nutrition / allergen tags** on menu items - easy schema work,
   unglamorous UI, still worth doing.
 - **Android push notifications** - currently the client polls while
