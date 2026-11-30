@@ -1,4 +1,4 @@
 #ifndef IUT_FOOD_VERSION_H
 #define IUT_FOOD_VERSION_H
-#define IUT_FOOD_VERSION "2.9.0"
+#define IUT_FOOD_VERSION "2.10.0"
 #endif // IUT_FOOD_VERSION_H

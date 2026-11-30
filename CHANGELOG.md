@@ -3,6 +3,45 @@
 All notable changes to IUT-Food are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly loosely).
 
+## [2.10.0] — 2026-11-25
+
+The "know the neighbours" release: a review pass over the products
+IUT-Food compet with - the university food-automation suites and the
+SnappFood-class delivery apps - two features borrowed from that
+review, and one security upgrade of our own (`docs/COMPARISON.md`
+documents the whole exercise).
+
+### Added
+- 🛡 **Account lockout on repeated failed logins** — the defence every
+  campus food-automation system has for its student wallets.  Five
+  consecutive wrong passwords lock the username for ten minutes: the
+  server answers `account_locked` with `retry_after_seconds` before
+  even touching the database, the attempt lands in the audit trail as
+  `login_throttled`, the client shows a Persian hint with the
+  remaining time.  Shared across connections (reconnecting resets
+  nothing), a successful login resets the counter, attempts during
+  the cooldown never extend it, and neighbours are never affected.
+  New `loginthrottle_tests` suite (7 cases) pins every rule.
+- 🔍 **Instant search inside the restaurant list and every menu** —
+  the delivery apps' basic courtesy.  The launcher already filtered
+  restaurants; now the list dialog and each menu dialog have a live
+  box (`جستجو در همین فهرست…` / `جستجوی غذا در این منو…`) that
+  narrows as you type: pure client-side, ZWNJ/RLM-tolerant matching
+  (نیم‌فاصله typed or not, same result), clear button, no extra
+  round-trips.
+- 📝 **`docs/COMPARISON.md`** — honest field notes against the
+  neighbours: what they do better, what IUT-Food does better, what
+  v2.10 borrowed, and what stays on the list on purpose (scheduled
+  reservations with pickup slots, allergen tags, Android push).
+
+### Changed
+- `smoke_test.py` grew a lockout scenario (probed last, on a
+  throwaway username, so it can never interfere with the checks
+  before it).
+- `docs/PROTOCOL.md` §1 documents the `account_locked` reply.
+- Dropped five accidental duplicate `#include "version.h"` lines in
+  `connectionhandler.cpp` left over from an earlier merge.
+
 ## [2.9.0] — 2026-11-23
 
 The "everywhere" release: the same sources now ship as native
