@@ -6,8 +6,8 @@
 #
 #   clang-format -i src/**/*.cpp src/**/*.h
 #
-# CI does not enforce this (yet) - it is the shared baseline so editor
-# formatting and manual reflows do not churn the diffs.
+# CI enforces this: the `format` job in ci.yml runs the same pinned
+# clang-format with --dry-run -Werror over every tracked C++ source.
 BasedOnStyle: LLVM
 Standard: c++17
 IndentWidth: 4
