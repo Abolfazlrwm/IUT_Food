@@ -16,29 +16,33 @@
  */
 namespace OrderStatus {
 
-inline const QLatin1String Pending   {"pending"};    // placed, waiting for the restaurant
-inline const QLatin1String Confirmed {"confirmed"};  // accepted by the restaurant
-inline const QLatin1String Shipped   {"shipped"};    // out for delivery
-inline const QLatin1String Delivered {"delivered"};  // received by the customer
-inline const QLatin1String Cancelled {"cancelled"};  // rejected / cancelled
+inline const QLatin1String Pending{"pending"};     // placed, waiting for the restaurant
+inline const QLatin1String Confirmed{"confirmed"}; // accepted by the restaurant
+inline const QLatin1String Shipped{"shipped"};     // out for delivery
+inline const QLatin1String Delivered{"delivered"}; // received by the customer
+inline const QLatin1String Cancelled{"cancelled"}; // rejected / cancelled
 
 //! Persian label shown in the UI for a canonical status value.
 inline QString toPersian(const QString &canonical)
 {
-    if (canonical == Pending)      return QStringLiteral("در انتظار تأیید");
-    if (canonical == Confirmed)    return QStringLiteral("تأیید شده");
-    if (canonical == Shipped)      return QStringLiteral("در حال ارسال");
-    if (canonical == Delivered)    return QStringLiteral("تحویل شده");
-    if (canonical == Cancelled)    return QStringLiteral("لغو شده");
+    if (canonical == Pending)
+        return QStringLiteral("در انتظار تأیید");
+    if (canonical == Confirmed)
+        return QStringLiteral("تأیید شده");
+    if (canonical == Shipped)
+        return QStringLiteral("در حال ارسال");
+    if (canonical == Delivered)
+        return QStringLiteral("تحویل شده");
+    if (canonical == Cancelled)
+        return QStringLiteral("لغو شده");
     return canonical; // unknown values are shown as-is
 }
 
 //! True when the value is one of the canonical states above.
 inline bool isValid(const QString &canonical)
 {
-    return canonical == Pending || canonical == Confirmed
-        || canonical == Shipped || canonical == Delivered
-        || canonical == Cancelled;
+    return canonical == Pending || canonical == Confirmed || canonical == Shipped ||
+           canonical == Delivered || canonical == Cancelled;
 }
 
 } // namespace OrderStatus

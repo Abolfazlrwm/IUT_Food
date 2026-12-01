@@ -4,7 +4,9 @@
 #include <QWidget>
 #include "datatypes.h"
 
-namespace Ui { class RestaurantItemWidget; }
+namespace Ui {
+class RestaurantItemWidget;
+}
 
 //! The visual card for a single restaurant row inside the list view.
 class RestaurantItemWidget : public QWidget

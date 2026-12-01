@@ -14,8 +14,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 
-MainWindow::MainWindow(QWidget *parent)
-    : QMainWindow(parent), ui(new Ui::MainWindow)
+MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWindow)
 {
     ui->setupUi(this);
     // v2.8: the launcher titles itself like a product, not a debug window.
@@ -23,18 +22,20 @@ MainWindow::MainWindow(QWidget *parent)
                        .arg(QString::fromLatin1(IUT_FOOD_VERSION)));
 
     // v2.8: the three entry points explain themselves on hover.
-    ui->userButton->setToolTip(QStringLiteral("ورود مشتری: رستوران‌ها، سبد خرید، کیف پول و پیگیری زنده سفارش"));
-    ui->restaurantButton->setToolTip(QStringLiteral("ورود رستوران: مدیریت منو و تایید/ارسال سفارش‌ها"));
-    ui->adminButton->setToolTip(QStringLiteral("ورود مدیر: تأیید رستوران‌ها، گزارش‌های زنده و خروجی CSV"));
+    ui->userButton->setToolTip(QStringLiteral(
+        "ورود مشتری: رستوران‌ها، سبد خرید، کیف پول و پیگیری زنده سفارش"));
+    ui->restaurantButton->setToolTip(QStringLiteral(
+        "ورود رستوران: مدیریت منو و تایید/ارسال سفارش‌ها"));
+    ui->adminButton->setToolTip(QStringLiteral(
+        "ورود مدیر: تأیید رستوران‌ها، گزارش‌های زنده و خروجی CSV"));
 
     // Light/dark switch for the launcher window as well.
     QAction *themeAction = menuBar()->addAction(
         ThemeManager::isDark() ? QStringLiteral("تم روشن") : QStringLiteral("تم تاریک"));
     connect(themeAction, &QAction::triggered, this, [this, themeAction]() {
         ThemeManager::toggle();
-        themeAction->setText(ThemeManager::isDark()
-                                 ? QStringLiteral("تم روشن")
-                                 : QStringLiteral("تم تاریک"));
+        themeAction->setText(ThemeManager::isDark() ? QStringLiteral("تم روشن")
+                                                    : QStringLiteral("تم تاریک"));
     });
 
     // v2.6: the launcher finally says which release you are running (the
@@ -51,8 +52,7 @@ MainWindow::MainWindow(QWidget *parent)
                                           "<br>کلاینت و سرور Qt/C++17 با پروتکل JSON روی TCP"
                                           "<br>ساخته‌شده با Qt %2"
                                           "<br>مجوز MIT — github.com/Abolfazlrwm/IUT_Food")
-                               .arg(QStringLiteral(IUT_FOOD_VERSION),
-                                    QLatin1String(qVersion())));
+                               .arg(QStringLiteral(IUT_FOOD_VERSION), QLatin1String(qVersion())));
     });
 
     // v2.8: the standard Ctrl+Q way out, like every desktop product.
@@ -76,11 +76,9 @@ void MainWindow::on_userButton_clicked()
     if (!m_clientWindow || m_clientWindow->userId() != dialog.userId()) {
         if (m_clientWindow)
             m_clientWindow->close();
-        m_clientWindow = new Client(dialog.userId(), dialog.username(),
-                                    &DataBaseHandler::instance());
-        connect(m_clientWindow, &QObject::destroyed, this, [this]() {
-            m_clientWindow = nullptr;
-        });
+        m_clientWindow =
+            new Client(dialog.userId(), dialog.username(), &DataBaseHandler::instance());
+        connect(m_clientWindow, &QObject::destroyed, this, [this]() { m_clientWindow = nullptr; });
     }
     m_clientWindow->show();
     m_clientWindow->raise();
@@ -118,9 +116,7 @@ void MainWindow::on_adminButton_clicked()
 
     if (!m_adminWindow) {
         m_adminWindow = new AdminPanel(this);
-        connect(m_adminWindow, &QObject::destroyed, this, [this]() {
-            m_adminWindow = nullptr;
-        });
+        connect(m_adminWindow, &QObject::destroyed, this, [this]() { m_adminWindow = nullptr; });
     }
     m_adminWindow->show();
     m_adminWindow->raise();

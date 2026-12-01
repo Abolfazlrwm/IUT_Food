@@ -25,7 +25,9 @@ QString searchable(const QString &text)
 }
 } // namespace
 
-RestaurantModel::RestaurantModel(QObject *parent) : QAbstractListModel(parent) {}
+RestaurantModel::RestaurantModel(QObject *parent) : QAbstractListModel(parent)
+{
+}
 
 int RestaurantModel::rowCount(const QModelIndex &parent) const
 {
@@ -51,7 +53,8 @@ void RestaurantModel::populateData(QSqlQuery &query)
         r.type = readString(query, {"type", "restaurant_type"});
         r.location = readString(query, {"location"});
         r.priceRange = query.record().indexOf(QStringLiteral("price_range")) >= 0
-                           ? query.value(QStringLiteral("price_range")).toInt() : 0;
+                           ? query.value(QStringLiteral("price_range")).toInt()
+                           : 0;
         m_restaurants.append(r);
     }
     refilter();
@@ -67,11 +70,10 @@ void RestaurantModel::appendUnique(QSqlQuery &query)
         r.type = readString(query, {"type", "restaurant_type"});
         r.location = readString(query, {"location"});
 
-        const bool alreadyShown = std::any_of(m_restaurants.cbegin(), m_restaurants.cend(),
-                                              [&r](const RestaurantData &existing) {
-                                                  return existing.name == r.name &&
-                                                         existing.location == r.location;
-                                              });
+        const bool alreadyShown = std::any_of(
+            m_restaurants.cbegin(), m_restaurants.cend(), [&r](const RestaurantData &existing) {
+                return existing.name == r.name && existing.location == r.location;
+            });
         if (alreadyShown)
             continue;
 

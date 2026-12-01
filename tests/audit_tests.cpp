@@ -33,16 +33,10 @@ class AuditTests : public QObject
 
     QTemporaryDir m_dir;
 
-    QString trailPath() const
-    {
-        return m_dir.filePath(QStringLiteral("audit.jsonl"));
-    }
+    QString trailPath() const { return m_dir.filePath(QStringLiteral("audit.jsonl")); }
 
 private slots:
-    void initTestCase()
-    {
-        QVERIFY(m_dir.isValid());
-    }
+    void initTestCase() { QVERIFY(m_dir.isValid()); }
 
     //! Every line parses as JSON and carries ts / kind / actor; the
     //! extra payload survives as a nested object and order is kept.
@@ -53,37 +47,32 @@ private slots:
 
         AUDIT(QStringLiteral("login_ok"), QStringLiteral("ali"),
               QJsonObject({{QStringLiteral("ip"), QStringLiteral("127.0.0.1")}}));
-        AUDIT(QStringLiteral("login_failed"), QStringLiteral("mallory"),
-              QJsonObject());
+        AUDIT(QStringLiteral("login_failed"), QStringLiteral("mallory"), QJsonObject());
         AUDIT(QStringLiteral("wallet_topup"), QStringLiteral("ali"),
               QJsonObject({{QStringLiteral("amount"), 25000.0},
-               {QStringLiteral("ip"), QStringLiteral("::ffff:127.0.0.1")}}));
+                           {QStringLiteral("ip"), QStringLiteral("::ffff:127.0.0.1")}}));
 
         const QStringList lines = readLines(path);
         QCOMPARE(lines.size(), 3);
 
-        const QJsonObject first =
-            QJsonDocument::fromJson(lines[0].toUtf8()).object();
-        QCOMPARE(first.value(QLatin1String("kind")).toString(),
-                 QStringLiteral("login_ok"));
-        QCOMPARE(first.value(QLatin1String("actor")).toString(),
-                 QStringLiteral("ali"));
-        QCOMPARE(first.value(QLatin1String("extra")).toObject()
-                     .value(QLatin1String("ip")).toString(),
-                 QStringLiteral("127.0.0.1"));
+        const QJsonObject first = QJsonDocument::fromJson(lines[0].toUtf8()).object();
+        QCOMPARE(first.value(QLatin1String("kind")).toString(), QStringLiteral("login_ok"));
+        QCOMPARE(first.value(QLatin1String("actor")).toString(), QStringLiteral("ali"));
+        QCOMPARE(
+            first.value(QLatin1String("extra")).toObject().value(QLatin1String("ip")).toString(),
+            QStringLiteral("127.0.0.1"));
         // Timestamp shape: "yyyy-MM-dd hh:mm:ss.zzz" - 23 characters.
         QCOMPARE(first.value(QLatin1String("ts")).toString().size(), 23);
 
-        const QJsonObject second =
-            QJsonDocument::fromJson(lines[1].toUtf8()).object();
-        QCOMPARE(second.value(QLatin1String("kind")).toString(),
-                 QStringLiteral("login_failed"));
+        const QJsonObject second = QJsonDocument::fromJson(lines[1].toUtf8()).object();
+        QCOMPARE(second.value(QLatin1String("kind")).toString(), QStringLiteral("login_failed"));
         QVERIFY(!second.contains(QLatin1String("extra"))); // omitted when empty
 
-        const QJsonObject third =
-            QJsonDocument::fromJson(lines[2].toUtf8()).object();
-        QCOMPARE(third.value(QLatin1String("extra")).toObject()
-                     .value(QLatin1String("amount")).toDouble(),
+        const QJsonObject third = QJsonDocument::fromJson(lines[2].toUtf8()).object();
+        QCOMPARE(third.value(QLatin1String("extra"))
+                     .toObject()
+                     .value(QLatin1String("amount"))
+                     .toDouble(),
                  25000.0);
     }
 
@@ -98,7 +87,7 @@ private slots:
         for (int i = 0; i < 12; ++i)
             AUDIT(QStringLiteral("order_placed"), QStringLiteral("cust%1").arg(i),
                   QJsonObject({{QStringLiteral("total"), 120000.0 + i},
-                   {QStringLiteral("ip"), QStringLiteral("10.0.0.9")}}));
+                               {QStringLiteral("ip"), QStringLiteral("10.0.0.9")}}));
 
         // A final event the fresh active file can hold without
         // rotating again, so the active file is not empty.
@@ -117,8 +106,7 @@ private slots:
         QVERIFY(active.last().contains(QStringLiteral("cust_final")));
         for (const QString &file : {path, path + ".1", path + ".2"}) {
             for (const QString &line : readLines(file)) {
-                const QJsonObject obj =
-                    QJsonDocument::fromJson(line.toUtf8()).object();
+                const QJsonObject obj = QJsonDocument::fromJson(line.toUtf8()).object();
                 QVERIFY(!obj.isEmpty());
                 QVERIFY(obj.contains(QLatin1String("kind")));
             }

@@ -25,7 +25,9 @@ BraceWrapping:
 AllowShortFunctionsOnASingleLine: InlineOnly
 AllowShortIfStatementsOnASingleLine: Never
 AllowShortLoopsOnASingleLine: false
-SortIncludes: CaseSensitive
+# Include order is a reviewable semantic (headers may rely on it),
+# not something a formatter should shuffle behind the reviewer's back.
+SortIncludes: Never
 IncludeBlocks: Preserve
 IncludeCategories:
   # Qt headers group after the project's own headers.
@@ -42,3 +44,7 @@ AlignConsecutiveDeclarations: false
 DerivePointerAlignment: false
 KeepEmptyLinesAtTheStartOfBlocks: false
 MaxEmptyLinesToKeep: 2
+
+# RTL-safe: never re-flow string literal content. Persian literals make
+# clang-format width estimation unstable (non-idempotent between runs).
+BreakStringLiterals: false

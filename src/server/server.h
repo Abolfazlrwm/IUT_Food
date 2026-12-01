@@ -18,7 +18,7 @@ class QTcpSocket;
 //! `get_server_stats` command (and handy for the benchmark log).
 struct ServerStats
 {
-    qint64 startedAtMs = 0;              //!< QDateTime::currentMSecsSinceEpoch() at startup
+    qint64 startedAtMs = 0; //!< QDateTime::currentMSecsSinceEpoch() at startup
     std::atomic<quint64> connectionsAccepted{0};
     std::atomic<quint64> tlsConnections{0};   //!< connections that completed a TLS handshake
     std::atomic<quint64> requestsServed{0};   //!< commands that reached the dispatcher

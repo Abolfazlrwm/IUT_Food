@@ -31,7 +31,9 @@ public:
     };
 
     explicit LoginThrottle(int maxFailures = 5, qint64 cooldownMs = 10 * 60 * 1000)
-        : m_maxFailures(maxFailures), m_cooldownMs(cooldownMs) {}
+        : m_maxFailures(maxFailures), m_cooldownMs(cooldownMs)
+    {
+    }
 
     //! Should a login attempt for \p username be refused right now?
     Verdict verdict(const QString &username, qint64 nowMs)

@@ -163,7 +163,6 @@ bool ThemeManager::isDark()
 
 QString ThemeManager::styleSheetFor(const QString &name)
 {
-    return (name == QLatin1String("dark"))
-               ? QString::fromUtf8(kDarkTheme)
-               : QString::fromUtf8(kLightTheme);
+    return (name == QLatin1String("dark")) ? QString::fromUtf8(kDarkTheme)
+                                           : QString::fromUtf8(kLightTheme);
 }

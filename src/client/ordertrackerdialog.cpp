@@ -7,7 +7,11 @@
 
 namespace {
 
-struct StepDef { const char *icon; const char *title; };
+struct StepDef
+{
+    const char *icon;
+    const char *title;
+};
 const StepDef kSteps[] = {
     {"۱", "ثبت سفارش"},
     {"۲", "تأیید رستوران"},
@@ -50,8 +54,8 @@ OrderTrackerDialog::OrderTrackerDialog(int orderId, const QString &status, QWidg
         auto *icon = new QLabel(QString::fromUtf8(kSteps[i].icon), this);
         icon->setFixedSize(34, 34);
         icon->setAlignment(Qt::AlignCenter);
-        icon->setStyleSheet(QStringLiteral(
-            "border-radius: 17px; background-color: #d8d8d8; font-size: 15px;"));
+        icon->setStyleSheet(
+            QStringLiteral("border-radius: 17px; background-color: #d8d8d8; font-size: 15px;"));
 
         auto *name = new QLabel(QString::fromUtf8(kSteps[i].title), this);
         name->setStyleSheet(QStringLiteral("font-size: 14px;"));
@@ -84,10 +88,14 @@ void OrderTrackerDialog::setStatus(const QString &status)
 void OrderTrackerDialog::rebuild(const QString &status, bool cancelled)
 {
     int activeIndex = -1;
-    if (status == OrderStatus::Pending)      activeIndex = 0;
-    else if (status == OrderStatus::Confirmed) activeIndex = 1;
-    else if (status == OrderStatus::Shipped)   activeIndex = 2;
-    else if (status == OrderStatus::Delivered) activeIndex = 3; // all steps done
+    if (status == OrderStatus::Pending)
+        activeIndex = 0;
+    else if (status == OrderStatus::Confirmed)
+        activeIndex = 1;
+    else if (status == OrderStatus::Shipped)
+        activeIndex = 2;
+    else if (status == OrderStatus::Delivered)
+        activeIndex = 3; // all steps done
 
     m_titleLabel->setText(QStringLiteral("رهگیری زنده سفارش #%1").arg(m_orderId));
     m_cancelledLabel->setVisible(cancelled);
@@ -99,9 +107,9 @@ void OrderTrackerDialog::rebuild(const QString &status, bool cancelled)
         const bool current = !cancelled && i == activeIndex;
 
         const QColor color = cancelled ? QColor(0x9a, 0x9a, 0x9a) : stepColor(i, activeIndex);
-        m_stepIcons[i]->setStyleSheet(QStringLiteral(
-            "border-radius: 17px; background-color: %1; font-size: 15px;")
-            .arg(color.name()));
+        m_stepIcons[i]->setStyleSheet(
+            QStringLiteral("border-radius: 17px; background-color: %1; font-size: 15px;")
+                .arg(color.name()));
 
         QString label = QString::fromUtf8(kSteps[i].title);
         if (current)
@@ -109,11 +117,11 @@ void OrderTrackerDialog::rebuild(const QString &status, bool cancelled)
         else if (done && i < activeIndex)
             label += QStringLiteral("  ✓");
         m_stepNames[i]->setText(label);
-        m_stepNames[i]->setStyleSheet(QStringLiteral(
-            "font-size: 14px; color: %1; font-weight: %2;")
-            .arg(cancelled ? QStringLiteral("#8a8a8a")
-                           : (done ? QStringLiteral("#1f2430") : QStringLiteral("#8a8a8a")),
-                 current ? QStringLiteral("bold") : QStringLiteral("normal")));
+        m_stepNames[i]->setStyleSheet(
+            QStringLiteral("font-size: 14px; color: %1; font-weight: %2;")
+                .arg(cancelled ? QStringLiteral("#8a8a8a")
+                               : (done ? QStringLiteral("#1f2430") : QStringLiteral("#8a8a8a")),
+                     current ? QStringLiteral("bold") : QStringLiteral("normal")));
     }
 
     // The last step doubles as the success banner.

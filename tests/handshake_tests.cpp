@@ -37,8 +37,7 @@ class HandshakeTests : public QObject
         const QString wantCommand = request.value(QLatin1String("command")).toString();
         while (timer.elapsed() < ms) {
             while (sock->canReadLine()) {
-                const QJsonObject obj =
-                    QJsonDocument::fromJson(sock->readLine()).object();
+                const QJsonObject obj = QJsonDocument::fromJson(sock->readLine()).object();
                 if (obj.value(QLatin1String("command")).toString() == wantCommand)
                     return obj;
             }
@@ -75,11 +74,10 @@ private slots:
         QTcpSocket sock;
         sock.connectToHost(QHostAddress::LocalHost, m_port);
         QVERIFY(sock.waitForConnected(3000));
-        const QJsonObject pong = roundTrip(&sock,
-            QJsonObject{{QStringLiteral("command"), QStringLiteral("ping")}});
+        const QJsonObject pong =
+            roundTrip(&sock, QJsonObject{{QStringLiteral("command"), QStringLiteral("ping")}});
 
-        QCOMPARE(pong.value(QLatin1String("type")).toString(),
-                 QStringLiteral("pong"));
+        QCOMPARE(pong.value(QLatin1String("type")).toString(), QStringLiteral("pong"));
         QCOMPARE(pong.value(QLatin1String("server_version")).toString(),
                  QString::fromLatin1(IUT_FOOD_VERSION));
         QVERIFY(pong.value(QLatin1String("server_time")).toDouble() > 0);
@@ -92,10 +90,10 @@ private slots:
         QTcpSocket sock;
         sock.connectToHost(QHostAddress::LocalHost, m_port);
         QVERIFY(sock.waitForConnected(3000));
-        const QJsonObject login = roundTrip(&sock, QJsonObject{
-            {QStringLiteral("command"), QStringLiteral("login")},
-            {QStringLiteral("username"), QStringLiteral("demo_customer")},
-            {QStringLiteral("password"), QStringLiteral("123456")}});
+        const QJsonObject login = roundTrip(
+            &sock, QJsonObject{{QStringLiteral("command"), QStringLiteral("login")},
+                               {QStringLiteral("username"), QStringLiteral("demo_customer")},
+                               {QStringLiteral("password"), QStringLiteral("123456")}});
 
         QVERIFY(login.value(QLatin1String("success")).toBool());
         QCOMPARE(login.value(QLatin1String("server_version")).toString(),
@@ -113,11 +111,11 @@ private slots:
         QTcpSocket sock;
         sock.connectToHost(QHostAddress::LocalHost, m_port);
         QVERIFY(sock.waitForConnected(3000));
-        const QJsonObject login = roundTrip(&sock, QJsonObject{
-            {QStringLiteral("command"), QStringLiteral("login")},
-            {QStringLiteral("username"), QStringLiteral("demo_customer")},
-            {QStringLiteral("password"), QStringLiteral("123456")},
-            {QStringLiteral("client_version"), QStringLiteral("1.0.0")}});
+        const QJsonObject login = roundTrip(
+            &sock, QJsonObject{{QStringLiteral("command"), QStringLiteral("login")},
+                               {QStringLiteral("username"), QStringLiteral("demo_customer")},
+                               {QStringLiteral("password"), QStringLiteral("123456")},
+                               {QStringLiteral("client_version"), QStringLiteral("1.0.0")}});
 
         QVERIFY(login.value(QLatin1String("success")).toBool());
         QCOMPARE(login.value(QLatin1String("warning")).toString(),
@@ -134,14 +132,14 @@ private slots:
         QVERIFY(sock.waitForConnected(3000));
 
         const QString serverVersion = QString::fromLatin1(IUT_FOOD_VERSION);
-        const QString sameMajor = serverVersion.section(QLatin1Char('.'), 0, 0)
-            + QStringLiteral(".0.0");
+        const QString sameMajor =
+            serverVersion.section(QLatin1Char('.'), 0, 0) + QStringLiteral(".0.0");
 
-        const QJsonObject login = roundTrip(&sock, QJsonObject{
-            {QStringLiteral("command"), QStringLiteral("login")},
-            {QStringLiteral("username"), QStringLiteral("demo_customer")},
-            {QStringLiteral("password"), QStringLiteral("123456")},
-            {QStringLiteral("client_version"), sameMajor}});
+        const QJsonObject login = roundTrip(
+            &sock, QJsonObject{{QStringLiteral("command"), QStringLiteral("login")},
+                               {QStringLiteral("username"), QStringLiteral("demo_customer")},
+                               {QStringLiteral("password"), QStringLiteral("123456")},
+                               {QStringLiteral("client_version"), sameMajor}});
         QVERIFY(login.value(QLatin1String("success")).toBool());
         QVERIFY(!login.contains(QLatin1String("warning")));
         sock.disconnectFromHost();

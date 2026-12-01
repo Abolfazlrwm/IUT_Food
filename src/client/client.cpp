@@ -28,17 +28,16 @@
 #include <QToolButton>
 #include <QWidgetAction>
 
-Client::Client(int userId, const QString &username,
-               DataBaseHandler *dbHandler, QWidget *parent)
-    : QMainWindow(parent), ui(new Ui::Client),
-      m_dbHandler(dbHandler), m_userId(userId), m_username(username)
+Client::Client(int userId, const QString &username, DataBaseHandler *dbHandler, QWidget *parent)
+    : QMainWindow(parent), ui(new Ui::Client), m_dbHandler(dbHandler), m_userId(userId),
+      m_username(username)
 {
     ui->setupUi(this);
     ui->welcomeLabel->setText(QStringLiteral("سلام %1! چه چیزی میل دارید؟").arg(m_username));
     // v2.8: the release in the title bar, so a screenshot always tells
     // which build produced it.
-    setWindowTitle(QStringLiteral("IUT-Food %1 — سفارش آنلاین")
-                       .arg(QString::fromLatin1(IUT_FOOD_VERSION)));
+    setWindowTitle(
+        QStringLiteral("IUT-Food %1 — سفارش آنلاین").arg(QString::fromLatin1(IUT_FOOD_VERSION)));
 
     setupActions();
     createCartMenu();
@@ -59,13 +58,12 @@ Client::Client(int userId, const QString &username,
     m_connLabel->setObjectName(QStringLiteral("connectionStatusLabel"));
     m_serverLabel = new QLabel(this);
     m_serverLabel->setObjectName(QStringLiteral("serverVersionLabel"));
-    m_serverLabel->setToolTip(QStringLiteral("نسخه‌ای که سرور در پاسخ لاگین اعلام کرده است"));
+    m_serverLabel->setToolTip(QStringLiteral(
+        "نسخه‌ای که سرور در پاسخ لاگین اعلام کرده است"));
     statusBar()->addPermanentWidget(m_serverLabel);
     statusBar()->addPermanentWidget(m_connLabel);
-    connect(&net, &NetworkManager::serverVersionReceived,
-            this, &Client::onServerVersionReceived);
-    connect(&net, &NetworkManager::outdatedClientWarning,
-            this, &Client::onOutdatedClient);
+    connect(&net, &NetworkManager::serverVersionReceived, this, &Client::onServerVersionReceived);
+    connect(&net, &NetworkManager::outdatedClientWarning, this, &Client::onOutdatedClient);
     // v2.10: the server locked this account after repeated failed logins.
     connect(&net, &NetworkManager::accountLocked, this, [this](int retryAfterSeconds) {
         statusBar()->showMessage(QStringLiteral("این حساب پس از چند ورود ناموفق موقتاً قفل شده است؛ "
@@ -91,19 +89,24 @@ Client::~Client()
 void Client::setupActions()
 {
     connect(ui->actionProfile, &QAction::triggered, this, &Client::on_actionProfile_triggered);
-    connect(ui->showRestaurantsButton, &QPushButton::clicked,
-            this, &Client::on_showRestaurantsButton_clicked);
+    connect(ui->showRestaurantsButton, &QPushButton::clicked, this,
+            &Client::on_showRestaurantsButton_clicked);
 
     // v2.8: every interactive element explains itself - tooltips on the
     // toolbar and the search row, a clear button on the search field and
     // Ctrl+F jumping straight into it.
-    ui->actionProfile->setToolTip(QStringLiteral("پروفایل، کیف پول، تاریخچه سفارش‌ها و گفت‌وگو"));
-    ui->actionCart->setToolTip(QStringLiteral("سبد خرید — باز و بسته می‌شود؛ پرداخت از همین‌جا"));
-    ui->showRestaurantsButton->setToolTip(QStringLiteral("نمایش رستوران‌ها با فیلترهای انتخاب‌شده (Enter)"));
-    ui->searchLineEdit->setToolTip(QStringLiteral("جست‌وجو در نام رستوران‌ها — Ctrl+F می‌آورد اینجا"));
+    ui->actionProfile->setToolTip(QStringLiteral(
+        "پروفایل، کیف پول، تاریخچه سفارش‌ها و گفت‌وگو"));
+    ui->actionCart->setToolTip(QStringLiteral(
+        "سبد خرید — باز و بسته می‌شود؛ پرداخت از همین‌جا"));
+    ui->showRestaurantsButton->setToolTip(QStringLiteral(
+        "نمایش رستوران‌ها با فیلترهای انتخاب‌شده (Enter)"));
+    ui->searchLineEdit->setToolTip(QStringLiteral(
+        "جست‌وجو در نام رستوران‌ها — Ctrl+F می‌آورد اینجا"));
     ui->searchLineEdit->setClearButtonEnabled(true);
     ui->typeFilterCombo->setToolTip(QStringLiteral("فیلتر نوع غذا"));
-    ui->locationFilterCombo->setToolTip(QStringLiteral("فیلتر منطقه‌ی دانشگاه"));
+    ui->locationFilterCombo->setToolTip(
+        QStringLiteral("فیلتر منطقه‌ی دانشگاه"));
     auto *findShortcut = new QShortcut(QKeySequence::Find, this);
     connect(findShortcut, &QShortcut::activated, this, [this] {
         ui->searchLineEdit->setFocus(Qt::ShortcutFocusReason);
@@ -111,13 +114,12 @@ void Client::setupActions()
     });
 
     // Light/dark switch lives in the toolbar next to profile & cart.
-    m_themeAction = ui->toolBar->addAction(
-        ThemeManager::isDark() ? QStringLiteral("تم روشن") : QStringLiteral("تم تاریک"));
+    m_themeAction = ui->toolBar->addAction(ThemeManager::isDark() ? QStringLiteral("تم روشن")
+                                                                  : QStringLiteral("تم تاریک"));
     connect(m_themeAction, &QAction::triggered, this, [this]() {
         ThemeManager::toggle();
-        m_themeAction->setText(ThemeManager::isDark()
-                                   ? QStringLiteral("تم روشن")
-                                   : QStringLiteral("تم تاریک"));
+        m_themeAction->setText(ThemeManager::isDark() ? QStringLiteral("تم روشن")
+                                                      : QStringLiteral("تم تاریک"));
     });
 }
 
@@ -135,7 +137,8 @@ void Client::createCartMenu()
         cartButton->setPopupMode(QToolButton::InstantPopup);
 
     connect(m_cartMenu, &QMenu::aboutToShow, this, &Client::onCartMenuAboutToShow);
-    connect(m_cartPopup, &ShoppingCartPopup::checkoutRequested, this, &Client::onShowCheckoutDialog);
+    connect(m_cartPopup, &ShoppingCartPopup::checkoutRequested, this,
+            &Client::onShowCheckoutDialog);
 }
 
 void Client::on_actionProfile_triggered()
@@ -154,14 +157,12 @@ void Client::on_actionProfile_triggered()
     connect(m_profilePanel, &ProfilePanel::reorderRequested, this,
             [this](const QJsonObject &foodData, int quantity) {
                 ShoppingCart::getInstance()->addItem(foodData, quantity);
-                statusBar()->showMessage(
-                    QStringLiteral("%1 عدد %2 به سبد اضافه شد (سفارش دوباره).")
-                        .arg(quantity)
-                        .arg(foodData.value(QLatin1String("name")).toString()), 4000);
+                statusBar()->showMessage(QStringLiteral("%1 عدد %2 به سبد اضافه شد (سفارش دوباره).")
+                                             .arg(quantity)
+                                             .arg(foodData.value(QLatin1String("name")).toString()),
+                                         4000);
             });
-    connect(m_profilePanel, &QObject::destroyed, this, [this]() {
-        m_profilePanel = nullptr;
-    });
+    connect(m_profilePanel, &QObject::destroyed, this, [this]() { m_profilePanel = nullptr; });
 
     m_profilePanel->show();
 }
@@ -197,11 +198,13 @@ void Client::onShowCheckoutDialog()
 
     // Wallet payment: verify the balance BEFORE creating the order so a
     // failed payment never leaves an orphan row behind.
-    if (paymentMethod == QLatin1String("wallet")
-        && m_dbHandler->getWalletBalance(m_userId) < finalTotal) {
-        QMessageBox::warning(this, QStringLiteral("موجودی کافی نیست"),
-                             QStringLiteral("موجودی کیف پول شما کافی نیست.\n"
-                                            "از پنل پروفایل می‌توانید کیف پول را شارژ کنید."));
+    if (paymentMethod == QLatin1String("wallet") &&
+        m_dbHandler->getWalletBalance(m_userId) < finalTotal) {
+        QMessageBox::warning(
+            this, QStringLiteral("موجودی کافی نیست"),
+            QStringLiteral(
+                "موجودی کیف پول شما کافی نیست.\n"
+                "از پنل پروفایل می‌توانید کیف پول را شارژ کنید."));
         return;
     }
 
@@ -227,8 +230,7 @@ void Client::onShowCheckoutDialog()
         const ReservationCheck reservation =
             validateReservation(QDateTime::currentDateTime(), scheduledFor);
         if (!reservation.ok) {
-            QMessageBox::warning(this, QStringLiteral("رزرو سفارش"),
-                                 reservation.message);
+            QMessageBox::warning(this, QStringLiteral("رزرو سفارش"), reservation.message);
             return;
         }
         orderData[QLatin1String("scheduled_for")] = reservation.normalized;
@@ -238,8 +240,7 @@ void Client::onShowCheckoutDialog()
         // that day is refused, the same rule the server enforces.
         const int restaurantId = orderData.value(QLatin1String("restaurant_id")).toInt();
         if (m_dbHandler->hasMealPlan(restaurantId)) {
-            const QDate planDay =
-                QDateTime::fromString(reservation.normalized, Qt::ISODate).date();
+            const QDate planDay = QDateTime::fromString(reservation.normalized, Qt::ISODate).date();
             const QSet<int> served =
                 m_dbHandler->planFoodIds(restaurantId, MealPlan::weekdayOf(planDay));
             QStringList missing;
@@ -248,7 +249,8 @@ void Client::onShowCheckoutDialog()
                     missing << it.value().foodData.value(QLatin1String("name")).toString();
             }
             if (!missing.isEmpty()) {
-                QMessageBox::warning(this, QStringLiteral("رزرو سفارش"),
+                QMessageBox::warning(
+                    this, QStringLiteral("رزرو سفارش"),
                     QStringLiteral("برنامه هفتگی این رستوران برای روز %1 این غذاها را ندارد: %2.\n"
                                    "روز دیگری را انتخاب کنید یا غذای دیگری به سبد بگذارید.")
                         .arg(MealPlan::dayName(MealPlan::weekdayOf(planDay)),
@@ -300,8 +302,7 @@ void Client::onShowCheckoutDialog()
     cart->clearCart();
     m_cartPopup->updateContent();
 
-    statusBar()->showMessage(
-        QStringLiteral("سفارش شما با شماره %1 ثبت شد").arg(newOrderId), 6000);
+    statusBar()->showMessage(QStringLiteral("سفارش شما با شماره %1 ثبت شد").arg(newOrderId), 6000);
     emit historyChanged();
 
     // Open the live tracker so the customer immediately sees the pipeline.
@@ -309,9 +310,7 @@ void Client::onShowCheckoutDialog()
         m_trackerDialog->close();
     m_trackerDialog = new OrderTrackerDialog(newOrderId, QString(OrderStatus::Pending), this);
     m_trackerDialog->setAttribute(Qt::WA_DeleteOnClose);
-    connect(m_trackerDialog, &QObject::destroyed, this, [this]() {
-        m_trackerDialog = nullptr;
-    });
+    connect(m_trackerDialog, &QObject::destroyed, this, [this]() { m_trackerDialog = nullptr; });
     m_trackerDialog->show();
 }
 
@@ -321,14 +320,15 @@ void Client::onNetworkStatusChanged()
     if (net.isConnected()) {
         // v2.8: pinned link state - and the TLS badge when the socket is
         // actually encrypted, so the demo screenshots prove it.
-        m_connLabel->setText(net.isUsingTls()
-                                 ? QStringLiteral("متصل به سرور (TLS)")
-                                 : QStringLiteral("متصل به سرور"));
+        m_connLabel->setText(net.isUsingTls() ? QStringLiteral("متصل به سرور (TLS)")
+                                              : QStringLiteral("متصل به سرور"));
         statusBar()->showMessage(QStringLiteral("اتصال به سرور برقرار شد."), 3000);
     } else {
         m_connLabel->setText(QStringLiteral("آفلاین"));
         statusBar()->showMessage(
-            QStringLiteral("حالت آفلاین — سفارش‌ها به‌صورت محلی ثبت می‌شوند"), 6000);
+            QStringLiteral(
+                "حالت آفلاین — سفارش‌ها به‌صورت محلی ثبت می‌شوند"),
+            6000);
     }
 }
 
@@ -340,8 +340,10 @@ void Client::onServerVersionReceived(const QString &version)
 void Client::onOutdatedClient(const QString &serverVersion)
 {
     statusBar()->showMessage(
-        QStringLiteral("هشدار: سرور نسخه %1 را اجرا می‌کند؛ این کلاینت قدیمی‌تر است — لطفاً به‌روزرسانی کنید.")
-            .arg(serverVersion), 12000);
+        QStringLiteral(
+            "هشدار: سرور نسخه %1 را اجرا می‌کند؛ این کلاینت قدیمی‌تر است — لطفاً به‌روزرسانی کنید.")
+            .arg(serverVersion),
+        12000);
 }
 
 void Client::onOrderStatusUpdated(const QJsonObject &orderData)
@@ -361,9 +363,8 @@ void Client::onOrderStatusUpdated(const QJsonObject &orderData)
             m_trackerDialog->close();
         m_trackerDialog = new OrderTrackerDialog(orderId, newStatus, this);
         m_trackerDialog->setAttribute(Qt::WA_DeleteOnClose);
-        connect(m_trackerDialog, &QObject::destroyed, this, [this]() {
-            m_trackerDialog = nullptr;
-        });
+        connect(m_trackerDialog, &QObject::destroyed, this,
+                [this]() { m_trackerDialog = nullptr; });
         m_trackerDialog->show();
     } else {
         m_trackerDialog->setStatus(newStatus);
@@ -371,9 +372,8 @@ void Client::onOrderStatusUpdated(const QJsonObject &orderData)
     }
 
     statusBar()->showMessage(
-        QStringLiteral("وضعیت سفارش #%1: %2")
-            .arg(orderId)
-            .arg(OrderStatus::toPersian(newStatus)), 8000);
+        QStringLiteral("وضعیت سفارش #%1: %2").arg(orderId).arg(OrderStatus::toPersian(newStatus)),
+        8000);
 }
 
 void Client::onNewChatMessage(const QJsonObject &chatData)
@@ -394,15 +394,15 @@ void Client::on_showRestaurantsButton_clicked()
     const QString typeFilter = ui->typeFilterCombo->currentText();
     const QString locationFilter = ui->locationFilterCombo->currentText();
 
-    RestaurantListDialog resultsDialog(nameFilter, typeFilter, locationFilter,
-                                       m_dbHandler, m_userId, this);
+    RestaurantListDialog resultsDialog(nameFilter, typeFilter, locationFilter, m_dbHandler,
+                                       m_userId, this);
     connect(&resultsDialog, &RestaurantListDialog::itemAddedToCart, this,
             [this](const QJsonObject &foodData, int quantity) {
                 ShoppingCart::getInstance()->addItem(foodData, quantity);
-                statusBar()->showMessage(
-                    QStringLiteral("%1 عدد %2 به سبد اضافه شد.")
-                        .arg(quantity)
-                        .arg(foodData.value(QLatin1String("name")).toString()), 3000);
+                statusBar()->showMessage(QStringLiteral("%1 عدد %2 به سبد اضافه شد.")
+                                             .arg(quantity)
+                                             .arg(foodData.value(QLatin1String("name")).toString()),
+                                         3000);
             });
     resultsDialog.exec();
 }

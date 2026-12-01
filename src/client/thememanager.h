@@ -15,7 +15,7 @@
 class ThemeManager
 {
 public:
-    static void init();                 //!< apply the persisted theme
+    static void init();                     //!< apply the persisted theme
     static void apply(const QString &name); //!< "light" or "dark"
     static void toggle();
     static QString current();

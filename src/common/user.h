@@ -10,8 +10,8 @@ class User : public QObject
 {
     Q_OBJECT
 public:
-    User(int id, const QString &username, const QString &password,
-         const QString &name, const QString &role, QObject *parent = nullptr);
+    User(int id, const QString &username, const QString &password, const QString &name,
+         const QString &role, QObject *parent = nullptr);
 
     int getId() const;
     QString getUsername() const;

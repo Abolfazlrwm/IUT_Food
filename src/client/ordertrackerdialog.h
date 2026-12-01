@@ -21,8 +21,7 @@ class OrderTrackerDialog : public QDialog
 {
     Q_OBJECT
 public:
-    explicit OrderTrackerDialog(int orderId, const QString &status,
-                                QWidget *parent = nullptr);
+    explicit OrderTrackerDialog(int orderId, const QString &status, QWidget *parent = nullptr);
 
     //! Re-render the pipeline for the new canonical status.
     void setStatus(const QString &status);

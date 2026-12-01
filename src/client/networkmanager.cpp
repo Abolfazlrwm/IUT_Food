@@ -10,8 +10,7 @@ NetworkManager &NetworkManager::instance()
     return instance;
 }
 
-NetworkManager::NetworkManager(QObject *parent)
-    : QObject(parent)
+NetworkManager::NetworkManager(QObject *parent) : QObject(parent)
 {
     ensureSocketType();
 }
@@ -32,10 +31,9 @@ void NetworkManager::ensureSocketType()
         // A login requested before the handshake finished goes out now.
         // (For QSslSocket the bytes are buffered until encryption starts.)
         if (!m_pendingUser.isEmpty()) {
-            sendJson(QJsonObject{
-                {QStringLiteral("command"), QStringLiteral("login")},
-                {QStringLiteral("username"), m_pendingUser},
-                {QStringLiteral("password"), m_pendingPassword}});
+            sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("login")},
+                                 {QStringLiteral("username"), m_pendingUser},
+                                 {QStringLiteral("password"), m_pendingPassword}});
             m_pendingUser.clear();
             m_pendingPassword.clear();
         }
@@ -63,8 +61,7 @@ void NetworkManager::ensureSocketType()
         // waived.  Hostname mismatches, expired certificates, weak ciphers
         // and every other failure stay fatal — otherwise a single checkbox
         // would silently defeat the whole point of TLS (MITM protection).
-        connect(ssl, &QSslSocket::sslErrors, this,
-                [this, ssl](const QList<QSslError> &errors) {
+        connect(ssl, &QSslSocket::sslErrors, this, [this, ssl](const QList<QSslError> &errors) {
             QList<QSslError> waivable;
             if (m_acceptSelfSigned) {
                 for (const QSslError &error : errors) {
@@ -76,15 +73,14 @@ void NetworkManager::ensureSocketType()
                 ssl->ignoreSslErrors(waivable);
                 return;
             }
-            emit connectionError(errors.isEmpty()
-                                     ? QStringLiteral("TLS certificate rejected")
-                                     : errors.first().errorString());
+            emit connectionError(errors.isEmpty() ? QStringLiteral("TLS certificate rejected")
+                                                  : errors.first().errorString());
         });
     }
 }
 
-void NetworkManager::connectToServer(const QString &host, quint16 port,
-                                     bool useTls, bool acceptSelfSigned)
+void NetworkManager::connectToServer(const QString &host, quint16 port, bool useTls,
+                                     bool acceptSelfSigned)
 {
     m_host = host;
     m_port = port;
@@ -96,8 +92,8 @@ void NetworkManager::connectToServer(const QString &host, quint16 port,
 void NetworkManager::connectNow()
 {
     ensureSocketType();
-    if (m_socket->state() == QAbstractSocket::ConnectedState
-        || m_socket->state() == QAbstractSocket::ConnectingState)
+    if (m_socket->state() == QAbstractSocket::ConnectedState ||
+        m_socket->state() == QAbstractSocket::ConnectingState)
         return;
     m_sessionToken.clear();
     if (auto *ssl = qobject_cast<QSslSocket *>(m_socket)) {
@@ -135,10 +131,9 @@ void NetworkManager::authenticateWith(const QString &username, const QString &pa
     m_sessionToken.clear();
     m_pendingBeforeSession.clear();
     if (m_socket->state() == QAbstractSocket::ConnectedState) {
-        sendJson(QJsonObject{
-            {QStringLiteral("command"), QStringLiteral("login")},
-            {QStringLiteral("username"), username},
-            {QStringLiteral("password"), password}});
+        sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("login")},
+                             {QStringLiteral("username"), username},
+                             {QStringLiteral("password"), password}});
     } else {
         m_pendingUser = username;
         m_pendingPassword = password;
@@ -154,8 +149,7 @@ void NetworkManager::dispatch(const QJsonObject &jsonObj)
     // v2.2 protocol: every authenticated command carries the token.
     if (!m_sessionToken.isEmpty())
         out[QStringLiteral("token")] = m_sessionToken;
-    const QByteArray payload =
-        QJsonDocument(out).toJson(QJsonDocument::Compact) + '\n';
+    const QByteArray payload = QJsonDocument(out).toJson(QJsonDocument::Compact) + '\n';
     m_socket->write(payload);
     m_socket->flush();
 }
@@ -212,23 +206,20 @@ void NetworkManager::onReadyRead()
             }
             // v2.10: a locked account is a server verdict the user should
             // see, not a mysterious "wrong password" loop.
-            if (!obj.value(QLatin1String("success")).toBool()
-                && obj.value(QLatin1String("error")).toString()
-                       == QLatin1String("account_locked")) {
-                emit accountLocked(
-                    obj.value(QLatin1String("retry_after_seconds")).toInt());
+            if (!obj.value(QLatin1String("success")).toBool() &&
+                obj.value(QLatin1String("error")).toString() == QLatin1String("account_locked")) {
+                emit accountLocked(obj.value(QLatin1String("retry_after_seconds")).toInt());
             }
             // v2.8: the login reply has named the server release since the
             // v2.7 wire handshake, but the client kept dropping the field.
             // It is now pinned to the status bar, and when the server
             // flags an outdated major version its warning surfaces too.
-            const QString announced =
-                obj.value(QLatin1String("server_version")).toString();
+            const QString announced = obj.value(QLatin1String("server_version")).toString();
             if (!announced.isEmpty()) {
                 m_serverVersion = announced;
                 emit serverVersionReceived(announced);
-                if (obj.value(QLatin1String("warning")).toString()
-                    == QLatin1String("outdated_client"))
+                if (obj.value(QLatin1String("warning")).toString() ==
+                    QLatin1String("outdated_client"))
                     emit outdatedClientWarning(announced);
             }
             emit sessionEstablished(obj.value(QLatin1String("success")).toBool(),
@@ -241,8 +232,7 @@ void NetworkManager::onReadyRead()
         } else if (type == QLatin1String("new_chat_message_notification")) {
             emit chatMessageReceived(obj.value(QLatin1String("data")).toObject());
         } else if (type == QLatin1String("response")) {
-            emit operationResult(command,
-                                 obj.value(QLatin1String("success")).toBool(),
+            emit operationResult(command, obj.value(QLatin1String("success")).toBool(),
                                  obj.value(QLatin1String("message")).toString());
         }
     }

@@ -12,7 +12,9 @@ class QMenu;
 class QAction;
 class QLabel;
 
-namespace Ui { class Client; }
+namespace Ui {
+class Client;
+}
 
 //! Signed-in customer workspace: browse restaurants, order food and
 //! follow each order's status and chat.
@@ -20,8 +22,8 @@ class Client : public QMainWindow
 {
     Q_OBJECT
 public:
-    explicit Client(int userId, const QString &username,
-                    DataBaseHandler *dbHandler, QWidget *parent = nullptr);
+    explicit Client(int userId, const QString &username, DataBaseHandler *dbHandler,
+                    QWidget *parent = nullptr);
     ~Client() override;
 
     int userId() const { return m_userId; }

@@ -15,11 +15,9 @@ class WalletTests : public QObject
     //! The user id of the freshly registered wallet_owner row.
     int ownerId()
     {
-        const int id =
-            DataBaseHandler::instance().getUserId(QStringLiteral("wallet_owner"));
+        const int id = DataBaseHandler::instance().getUserId(QStringLiteral("wallet_owner"));
         if (id <= 0)
-            QTest::qFail("wallet_owner must be registered in initTestCase",
-                         __FILE__, __LINE__);
+            QTest::qFail("wallet_owner must be registered in initTestCase", __FILE__, __LINE__);
         return id;
     }
 
@@ -64,8 +62,8 @@ private slots:
 
         QVERIFY(!db.chargeWallet(id, 0.0));
         QVERIFY(!db.chargeWallet(id, -5'000.0));
-        QVERIFY(!db.chargeWallet(-1, 10'000.0));          // unknown user
-        QVERIFY(!db.chargeWallet(999'999, 10'000.0));     // never registered
+        QVERIFY(!db.chargeWallet(-1, 10'000.0));      // unknown user
+        QVERIFY(!db.chargeWallet(999'999, 10'000.0)); // never registered
         QCOMPARE(db.getWalletBalance(id), before);
     }
 

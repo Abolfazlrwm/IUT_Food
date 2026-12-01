@@ -89,7 +89,7 @@ private:
 
     QTableWidget *tableOrders;
     QPushButton *btnRefreshOrders;
-    QPushButton *btnExportOrders;   //!< v2.7: CSV dump of the order browser
+    QPushButton *btnExportOrders; //!< v2.7: CSV dump of the order browser
 
     QTableWidget *tableCoupons;
     QPushButton *btnAddCoupon;
@@ -98,7 +98,7 @@ private:
 
     QComboBox *comboChartType;
     QPushButton *btnGenerateChart;
-    QPushButton *btnExportCsv;      //!< v2.7: CSV dump of the shown report
+    QPushButton *btnExportCsv; //!< v2.7: CSV dump of the shown report
     QChartView *chartView;
 
     // v2.6: live server-health tab (get_server_stats, admin only).

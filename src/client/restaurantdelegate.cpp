@@ -4,7 +4,9 @@
 
 #include <QPainter>
 
-RestaurantDelegate::RestaurantDelegate(QObject *parent) : QStyledItemDelegate(parent) {}
+RestaurantDelegate::RestaurantDelegate(QObject *parent) : QStyledItemDelegate(parent)
+{
+}
 
 void RestaurantDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
                                const QModelIndex &index) const
@@ -26,7 +28,8 @@ void RestaurantDelegate::paint(QPainter *painter, const QStyleOptionViewItem &op
     painter->restore();
 }
 
-QSize RestaurantDelegate::sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const
+QSize RestaurantDelegate::sizeHint(const QStyleOptionViewItem &option,
+                                   const QModelIndex &index) const
 {
     Q_UNUSED(option);
     Q_UNUSED(index);

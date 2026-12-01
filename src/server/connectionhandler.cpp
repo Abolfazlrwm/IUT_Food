@@ -29,8 +29,7 @@ ConnectionHandler::ConnectionHandler(QTcpSocket *socket, DataBaseHandler *dbHand
     connect(m_socket, &QTcpSocket::readyRead, this, &ConnectionHandler::onReadyRead);
     connect(m_socket, &QTcpSocket::disconnected, this, &ConnectionHandler::onDisconnected);
 
-    LOG_DEBUG("conn", QString("new connection from %1")
-                          .arg(m_socket->peerAddress().toString()));
+    LOG_DEBUG("conn", QString("new connection from %1").arg(m_socket->peerAddress().toString()));
 }
 
 ConnectionHandler::~ConnectionHandler()
@@ -91,9 +90,9 @@ void ConnectionHandler::onReadyRead()
 
 void ConnectionHandler::rejectAbuse(const char *message)
 {
-    LOG_WARNING("guard", QString("rejecting client %1: %2")
-                             .arg(m_socket->peerAddress().toString(),
-                                  QString::fromLatin1(message)));
+    LOG_WARNING("guard",
+                QString("rejecting client %1: %2")
+                    .arg(m_socket->peerAddress().toString(), QString::fromLatin1(message)));
     if (m_stats)
         m_stats->requestsRejected.fetch_add(1, std::memory_order_relaxed);
     QJsonObject err;
@@ -144,8 +143,7 @@ void ConnectionHandler::forbid(QJsonObject &response, const char *message)
 bool ConnectionHandler::orderBelongsToRestaurant(int orderId, int restaurantId)
 {
     QSqlQuery details = m_dbHandler->getOrderDetails(orderId);
-    return details.next()
-           && details.value(QStringLiteral("restaurant_id")).toInt() == restaurantId;
+    return details.next() && details.value(QStringLiteral("restaurant_id")).toInt() == restaurantId;
 }
 
 // =======================================================================
@@ -182,11 +180,9 @@ void ConnectionHandler::processCommand(const QJsonObject &request)
     requestTimer.start();
     dispatchCommand(request);
     LOG_DEBUG("req", QStringLiteral("%1 %2 %3ms")
-                        .arg(m_socket ? m_socket->peerAddress().toString()
-                                      : QStringLiteral("?"),
-                             request.value(QLatin1String("command")).toString()
-                                 .left(48))
-                        .arg(requestTimer.elapsed()));
+                         .arg(m_socket ? m_socket->peerAddress().toString() : QStringLiteral("?"),
+                              request.value(QLatin1String("command")).toString().left(48))
+                         .arg(requestTimer.elapsed()));
 }
 
 void ConnectionHandler::dispatchCommand(const QJsonObject &request)
@@ -211,10 +207,8 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
     // plain probe doubles as a compatibility check.
     if (command == QLatin1String("ping")) {
         response[QLatin1String("type")] = QLatin1String("pong");
-        response[QLatin1String("server_version")] =
-            QString::fromLatin1(IUT_FOOD_VERSION);
-        response[QLatin1String("server_time")] =
-            qlonglong(QDateTime::currentMSecsSinceEpoch());
+        response[QLatin1String("server_version")] = QString::fromLatin1(IUT_FOOD_VERSION);
+        response[QLatin1String("server_time")] = qlonglong(QDateTime::currentMSecsSinceEpoch());
         sendJson(response);
         return;
     }
@@ -230,8 +224,7 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         // attacker cannot reset the count by reconnecting.
         const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
         if (m_loginThrottle) {
-            const LoginThrottle::Verdict verdict =
-                m_loginThrottle->verdict(username, nowMs);
+            const LoginThrottle::Verdict verdict = m_loginThrottle->verdict(username, nowMs);
             if (verdict.blocked) {
                 response[QLatin1String("success")] = false;
                 response[QLatin1String("error")] = QLatin1String("account_locked");
@@ -258,18 +251,15 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         // an outdated client can warn its user instead of failing in
         // confusing ways later.  Purely additive: older clients simply
         // ignore the new fields.
-        response[QLatin1String("server_version")] =
-            QString::fromLatin1(IUT_FOOD_VERSION);
-        const QString clientVersion =
-            request.value(QLatin1String("client_version")).toString();
+        response[QLatin1String("server_version")] = QString::fromLatin1(IUT_FOOD_VERSION);
+        const QString clientVersion = request.value(QLatin1String("client_version")).toString();
         if (!clientVersion.isEmpty() && isOutdatedClient(clientVersion))
             response[QLatin1String("warning")] = QLatin1String("outdated_client");
         if (success && m_sessions) {
             const qint64 now = QDateTime::currentMSecsSinceEpoch();
             const QString token = m_sessions->openSession(username, role, userId, now);
             response[QLatin1String("session_token")] = token;
-            response[QLatin1String("expires_in")] =
-                int(m_sessions->lifetimeMs() / 1000);
+            response[QLatin1String("expires_in")] = int(m_sessions->lifetimeMs() / 1000);
         }
         // v2.13: remember who this connection belongs to - the Server
         // routes per-order notifications by it, so a chat message or an
@@ -305,27 +295,27 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
     const bool isAdmin = session.role == QLatin1String("admin");
 
     if (command == QLatin1String("get_server_stats")) {
-        if (!isAdmin) { forbid(response, "Admin role required."); return; }
+        if (!isAdmin) {
+            forbid(response, "Admin role required.");
+            return;
+        }
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         response[QLatin1String("uptime_seconds")] = int((now - m_stats->startedAtMs) / 1000);
         response[QLatin1String("active_sessions")] = m_sessions->activeCount(now);
-        response[QLatin1String("sessions_opened_total")] =
-            qlonglong(m_sessions->totalOpened());
+        response[QLatin1String("sessions_opened_total")] = qlonglong(m_sessions->totalOpened());
         response[QLatin1String("connections_accepted")] =
             qlonglong(m_stats->connectionsAccepted.load());
-        response[QLatin1String("tls_connections")] =
-            qlonglong(m_stats->tlsConnections.load());
-        response[QLatin1String("requests_served")] =
-            qlonglong(m_stats->requestsServed.load());
-        response[QLatin1String("requests_rejected")] =
-            qlonglong(m_stats->requestsRejected.load());
-        response[QLatin1String("auth_failures")] =
-            qlonglong(m_stats->authFailures.load());
+        response[QLatin1String("tls_connections")] = qlonglong(m_stats->tlsConnections.load());
+        response[QLatin1String("requests_served")] = qlonglong(m_stats->requestsServed.load());
+        response[QLatin1String("requests_rejected")] = qlonglong(m_stats->requestsRejected.load());
+        response[QLatin1String("auth_failures")] = qlonglong(m_stats->authFailures.load());
         response[QLatin1String("success")] = true;
         sendJson(response);
-    }
-    else if (command == QLatin1String("get_users")) {
-        if (!isAdmin) { forbid(response, "Admin role required."); return; }
+    } else if (command == QLatin1String("get_users")) {
+        if (!isAdmin) {
+            forbid(response, "Admin role required.");
+            return;
+        }
         QJsonArray arr;
         QSqlQuery q = m_dbHandler->readAllUsers();
         while (q.next()) {
@@ -339,13 +329,14 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         }
         response[QLatin1String("data")] = arr;
         sendJson(response);
-    }
-    else if (command == QLatin1String("block_user")
-             || command == QLatin1String("unblock_user")
-             || command == QLatin1String("delete_user")
-             || command == QLatin1String("approve_restaurant")
-             || command == QLatin1String("disapprove_restaurant")) {
-        if (!isAdmin) { forbid(response, "Admin role required."); return; }
+    } else if (command == QLatin1String("block_user") || command == QLatin1String("unblock_user") ||
+               command == QLatin1String("delete_user") ||
+               command == QLatin1String("approve_restaurant") ||
+               command == QLatin1String("disapprove_restaurant")) {
+        if (!isAdmin) {
+            forbid(response, "Admin role required.");
+            return;
+        }
         const int userId = request.value(QLatin1String("user_id")).toInt();
         bool ok = false;
         if (command == QLatin1String("block_user"))
@@ -364,12 +355,14 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         if (ok)
             AUDIT(QStringLiteral("moderation"), session.username,
                   QJsonObject({{QStringLiteral("action"), command},
-                   {QStringLiteral("target_id"), userId},
-                   {QStringLiteral("ip"), peerAddress()}}));
+                               {QStringLiteral("target_id"), userId},
+                               {QStringLiteral("ip"), peerAddress()}}));
         sendJson(response);
-    }
-    else if (command == QLatin1String("get_orders")) {
-        if (!isAdmin) { forbid(response, "Admin role required."); return; }
+    } else if (command == QLatin1String("get_orders")) {
+        if (!isAdmin) {
+            forbid(response, "Admin role required.");
+            return;
+        }
         QJsonArray arr;
         QSqlQuery q;
         if (request.contains(QLatin1String("restaurant_id"))) {
@@ -389,8 +382,7 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             o[QLatin1String("total_price")] = q.value(QStringLiteral("total_price")).toDouble();
             o[QLatin1String("created_at")] = q.value(QStringLiteral("created_at")).toString();
             if (q.record().indexOf(QStringLiteral("scheduled_for")) >= 0) {
-                const QString scheduledFor =
-                    q.value(QStringLiteral("scheduled_for")).toString();
+                const QString scheduledFor = q.value(QStringLiteral("scheduled_for")).toString();
                 if (!scheduledFor.isEmpty())
                     o[QLatin1String("scheduled_for")] = scheduledFor;
             }
@@ -398,16 +390,19 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         }
         response[QLatin1String("data")] = arr;
         sendJson(response);
-    }
-    else if (command == QLatin1String("get_reviews")) {
-        if (!isAdmin) { forbid(response, "Admin role required."); return; }
+    } else if (command == QLatin1String("get_reviews")) {
+        if (!isAdmin) {
+            forbid(response, "Admin role required.");
+            return;
+        }
         QJsonArray arr;
         QSqlQuery q = m_dbHandler->getReviews();
         while (q.next()) {
             QJsonObject r;
             r[QLatin1String("order_id")] = q.value(QStringLiteral("order_id")).toInt();
             r[QLatin1String("restaurant_id")] = q.value(QStringLiteral("restaurant_id")).toInt();
-            r[QLatin1String("restaurant_name")] = q.value(QStringLiteral("restaurant_name")).toString();
+            r[QLatin1String("restaurant_name")] =
+                q.value(QStringLiteral("restaurant_name")).toString();
             r[QLatin1String("customer_name")] = q.value(QStringLiteral("customer_name")).toString();
             r[QLatin1String("rating")] = q.value(QStringLiteral("rating")).toInt();
             r[QLatin1String("comment")] = q.value(QStringLiteral("comment")).toString();
@@ -419,10 +414,12 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
     }
 
     // ----------------------------- coupons ------------------------------
-    else if (command == QLatin1String("get_coupons")
-             || command == QLatin1String("create_coupon")
-             || command == QLatin1String("toggle_coupon")) {
-        if (!isAdmin) { forbid(response, "Admin role required."); return; }
+    else if (command == QLatin1String("get_coupons") || command == QLatin1String("create_coupon") ||
+             command == QLatin1String("toggle_coupon")) {
+        if (!isAdmin) {
+            forbid(response, "Admin role required.");
+            return;
+        }
         if (command == QLatin1String("get_coupons")) {
             QJsonArray arr;
             QSqlQuery q = m_dbHandler->getAllCoupons();
@@ -441,37 +438,36 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             }
             response[QLatin1String("data")] = arr;
         } else if (command == QLatin1String("create_coupon")) {
-            response[QLatin1String("success")] = m_dbHandler->createCoupon(
-                request.value(QLatin1String("code")).toString(),
-                request.value(QLatin1String("kind")).toString(),
-                request.value(QLatin1String("value")).toDouble(),
-                request.value(QLatin1String("min_order")).toDouble(),
-                request.value(QLatin1String("expires_at")).toString(),
-                request.value(QLatin1String("max_uses")).toInt());
+            response[QLatin1String("success")] =
+                m_dbHandler->createCoupon(request.value(QLatin1String("code")).toString(),
+                                          request.value(QLatin1String("kind")).toString(),
+                                          request.value(QLatin1String("value")).toDouble(),
+                                          request.value(QLatin1String("min_order")).toDouble(),
+                                          request.value(QLatin1String("expires_at")).toString(),
+                                          request.value(QLatin1String("max_uses")).toInt());
             if (response.value(QLatin1String("success")).toBool())
                 AUDIT(QStringLiteral("coupon_created"), session.username,
                       QJsonObject({{QStringLiteral("code"),
-                        request.value(QLatin1String("code")).toString()},
-                       {QStringLiteral("ip"), peerAddress()}}));
+                                    request.value(QLatin1String("code")).toString()},
+                                   {QStringLiteral("ip"), peerAddress()}}));
         } else {
             const int couponId = request.value(QLatin1String("coupon_id")).toInt();
             const bool active = request.value(QLatin1String("active")).toBool();
-            response[QLatin1String("success")] =
-                m_dbHandler->setCouponActive(couponId, active);
+            response[QLatin1String("success")] = m_dbHandler->setCouponActive(couponId, active);
             if (response.value(QLatin1String("success")).toBool())
                 AUDIT(QStringLiteral("coupon_toggled"), session.username,
                       QJsonObject({{QStringLiteral("coupon_id"), couponId},
-                       {QStringLiteral("active"), active},
-                       {QStringLiteral("ip"), peerAddress()}}));
+                                   {QStringLiteral("active"), active},
+                                   {QStringLiteral("ip"), peerAddress()}}));
         }
         sendJson(response);
     }
 
     // Read-only coupon check (checkout dialog) - any authenticated session.
     else if (command == QLatin1String("validate_coupon")) {
-        const CouponResult r = m_dbHandler->validateCoupon(
-            request.value(QLatin1String("code")).toString(),
-            request.value(QLatin1String("total")).toDouble());
+        const CouponResult r =
+            m_dbHandler->validateCoupon(request.value(QLatin1String("code")).toString(),
+                                        request.value(QLatin1String("total")).toDouble());
         response[QLatin1String("ok")] = r.ok;
         response[QLatin1String("discount")] = r.discount;
         response[QLatin1String("coupon_id")] = r.couponId;
@@ -482,47 +478,60 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
     // ------------------------ restaurant commands -----------------------
     else if (command == QLatin1String("add_menu_item")) {
         const int restaurantId = request.value(QLatin1String("restaurant_id")).toInt();
-        if (session.role != QLatin1String("restaurant") || restaurantId != session.userId) { forbid(response, "You can only manage your own restaurant's menu."); return; }
-        response[QLatin1String("success")] = m_dbHandler->addFoodItem(
-            restaurantId,
-            request.value(QLatin1String("name")).toString(),
-            request.value(QLatin1String("price")).toDouble(),
-            request.value(QLatin1String("description")).toString());
+        if (session.role != QLatin1String("restaurant") || restaurantId != session.userId) {
+            forbid(response, "You can only manage your own restaurant's menu.");
+            return;
+        }
+        response[QLatin1String("success")] =
+            m_dbHandler->addFoodItem(restaurantId, request.value(QLatin1String("name")).toString(),
+                                     request.value(QLatin1String("price")).toDouble(),
+                                     request.value(QLatin1String("description")).toString());
         sendJson(response);
-    }
-    else if (command == QLatin1String("update_menu_item")
-             || command == QLatin1String("delete_menu_item")) {
-        if (session.role != QLatin1String("restaurant")) { forbid(response, "Restaurant role required."); return; }
+    } else if (command == QLatin1String("update_menu_item") ||
+               command == QLatin1String("delete_menu_item")) {
+        if (session.role != QLatin1String("restaurant")) {
+            forbid(response, "Restaurant role required.");
+            return;
+        }
         const int foodId = request.value(QLatin1String("id")).toInt();
         bool owned = false;
         const QVector<FoodItem> menu = m_dbHandler->getMenuForRestaurant(session.userId);
         for (const FoodItem &item : menu)
-            if (item.id == foodId) { owned = true; break; }
-        if (!owned) { forbid(response, "This menu item does not belong to your restaurant."); return; }
+            if (item.id == foodId) {
+                owned = true;
+                break;
+            }
+        if (!owned) {
+            forbid(response, "This menu item does not belong to your restaurant.");
+            return;
+        }
         if (command == QLatin1String("update_menu_item"))
-            response[QLatin1String("success")] = m_dbHandler->updateFoodItem(
-                foodId,
-                request.value(QLatin1String("name")).toString(),
-                request.value(QLatin1String("price")).toDouble(),
-                request.value(QLatin1String("description")).toString());
+            response[QLatin1String("success")] =
+                m_dbHandler->updateFoodItem(foodId, request.value(QLatin1String("name")).toString(),
+                                            request.value(QLatin1String("price")).toDouble(),
+                                            request.value(QLatin1String("description")).toString());
         else
             response[QLatin1String("success")] = m_dbHandler->deleteFoodItem(foodId);
         sendJson(response);
-    }
-    else if (command == QLatin1String("get_orders_for_restaurant")) {
+    } else if (command == QLatin1String("get_orders_for_restaurant")) {
         const int restaurantId = request.value(QLatin1String("restaurant_id")).toInt();
-        if (session.role != QLatin1String("restaurant") || restaurantId != session.userId) { forbid(response, "You can only read your own restaurant's orders."); return; }
+        if (session.role != QLatin1String("restaurant") || restaurantId != session.userId) {
+            forbid(response, "You can only read your own restaurant's orders.");
+            return;
+        }
         QJsonArray data;
         QSqlQuery query = m_dbHandler->getOrdersForRestaurant(restaurantId);
         while (query.next()) {
             QJsonObject order;
             order[QLatin1String("id")] = query.value(QStringLiteral("id")).toInt();
-            order[QLatin1String("customer_username")] = query.value(QStringLiteral("username")).toString();
+            order[QLatin1String("customer_username")] =
+                query.value(QStringLiteral("username")).toString();
             order[QLatin1String("status")] = query.value(QStringLiteral("status")).toString();
-            order[QLatin1String("total_price")] = query.value(QStringLiteral("total_price")).toDouble();
-            order[QLatin1String("created_at")] = query.value(QStringLiteral("created_at")).toString();
-            const QString scheduledFor =
-                query.value(QStringLiteral("scheduled_for")).toString();
+            order[QLatin1String("total_price")] =
+                query.value(QStringLiteral("total_price")).toDouble();
+            order[QLatin1String("created_at")] =
+                query.value(QStringLiteral("created_at")).toString();
+            const QString scheduledFor = query.value(QStringLiteral("scheduled_for")).toString();
             if (!scheduledFor.isEmpty())
                 order[QLatin1String("scheduled_for")] = scheduledFor;
             data.append(order);
@@ -530,8 +539,7 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         response[QLatin1String("success")] = true;
         response[QLatin1String("data")] = data;
         sendJson(response);
-    }
-    else if (command == QLatin1String("update_order_status")) {
+    } else if (command == QLatin1String("update_order_status")) {
         const int orderId = request.value(QLatin1String("order_id")).toInt();
         const QString newStatus = request.value(QLatin1String("new_status")).toString();
 
@@ -542,10 +550,13 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             allowed = orderBelongsToRestaurant(orderId, session.userId);
         if (!allowed && session.role == QLatin1String("customer")) {
             QSqlQuery details = m_dbHandler->getOrderDetails(orderId);
-            allowed = details.next()
-                      && details.value(QStringLiteral("customer_id")).toInt() == session.userId;
+            allowed = details.next() &&
+                      details.value(QStringLiteral("customer_id")).toInt() == session.userId;
         }
-        if (!allowed) { forbid(response, "This order does not belong to your session."); return; }
+        if (!allowed) {
+            forbid(response, "This order does not belong to your session.");
+            return;
+        }
 
         response[QLatin1String("success")] = m_dbHandler->updateOrderStatus(orderId, newStatus);
         sendJson(response);
@@ -554,38 +565,38 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
     }
 
     // ------------------------- customer commands ------------------------
-    else if (command == QLatin1String("get_wallet_balance")
-             || command == QLatin1String("charge_wallet")
-             || command == QLatin1String("pay_from_wallet")) {
+    else if (command == QLatin1String("get_wallet_balance") ||
+             command == QLatin1String("charge_wallet") ||
+             command == QLatin1String("pay_from_wallet")) {
         const int userId = request.value(QLatin1String("user_id")).toInt();
-        if (userId != session.userId) { forbid(response, "Wallet access is limited to the session's own user."); return; }
+        if (userId != session.userId) {
+            forbid(response, "Wallet access is limited to the session's own user.");
+            return;
+        }
         if (command == QLatin1String("get_wallet_balance")) {
             response[QLatin1String("balance")] = m_dbHandler->getWalletBalance(userId);
         } else if (command == QLatin1String("charge_wallet")) {
             const double amount = request.value(QLatin1String("amount")).toDouble();
             response[QLatin1String("success")] = m_dbHandler->chargeWallet(
-                userId, amount,
-                request.value(QLatin1String("note")).toString());
+                userId, amount, request.value(QLatin1String("note")).toString());
             // v2.5: money in, money out - both directions are audited.
             if (response.value(QLatin1String("success")).toBool())
                 AUDIT(QStringLiteral("wallet_topup"), session.username,
                       QJsonObject({{QStringLiteral("amount"), amount},
-                       {QStringLiteral("ip"), peerAddress()}}));
+                                   {QStringLiteral("ip"), peerAddress()}}));
         } else {
             const double amount = request.value(QLatin1String("amount")).toDouble();
             response[QLatin1String("success")] = m_dbHandler->payFromWallet(
-                userId, amount,
-                request.value(QLatin1String("order_id")).toInt());
+                userId, amount, request.value(QLatin1String("order_id")).toInt());
             if (response.value(QLatin1String("success")).toBool())
                 AUDIT(QStringLiteral("wallet_paid"), session.username,
                       QJsonObject({{QStringLiteral("amount"), amount},
-                       {QStringLiteral("order_id"),
-                        request.value(QLatin1String("order_id")).toInt()},
-                       {QStringLiteral("ip"), peerAddress()}}));
+                                   {QStringLiteral("order_id"),
+                                    request.value(QLatin1String("order_id")).toInt()},
+                                   {QStringLiteral("ip"), peerAddress()}}));
         }
         sendJson(response);
-    }
-    else if (command == QLatin1String("place_order")) {
+    } else if (command == QLatin1String("place_order")) {
         // The session, not the client, decides whose order this is.
         if (request.value(QLatin1String("customer_id")).toInt() != session.userId) {
             forbid(response, "Orders can only be placed for the signed-in customer.");
@@ -643,9 +654,9 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
                     response[QLatin1String("success")] = false;
                     response[QLatin1String("error")] = QLatin1String("off_plan");
                     response[QLatin1String("message")] =
-                        QStringLiteral("برنامه هفتگی این رستوران برای روز %1 این غذاها را ندارد: %2.")
-                            .arg(MealPlan::dayName(weekday),
-                                 offPlan.join(QStringLiteral("، ")));
+                        QStringLiteral(
+                            "برنامه هفتگی این رستوران برای روز %1 این غذاها را ندارد: %2.")
+                            .arg(MealPlan::dayName(weekday), offPlan.join(QStringLiteral("، ")));
                     sendJson(response);
                     return;
                 }
@@ -693,10 +704,9 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         if (!scheduledFor.isEmpty())
             response[QLatin1String("scheduled_for")] = scheduledFor;
         if (itemsSaved) {
-            QJsonObject auditExtra{
-                {QStringLiteral("order_id"), orderId},
-                {QStringLiteral("total"), total},
-                {QStringLiteral("ip"), peerAddress()}};
+            QJsonObject auditExtra{{QStringLiteral("order_id"), orderId},
+                                   {QStringLiteral("total"), total},
+                                   {QStringLiteral("ip"), peerAddress()}};
             if (!couponCode.isEmpty())
                 auditExtra[QStringLiteral("coupon")] = couponCode;
             if (!scheduledFor.isEmpty())
@@ -706,7 +716,8 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
 
         // Wallet payment: atomic deduction, the order is marked cancelled
         // when the balance turned out to be insufficient.
-        if (itemsSaved && orderData.value(QLatin1String("payment_method")).toString() == QLatin1String("wallet")) {
+        if (itemsSaved && orderData.value(QLatin1String("payment_method")).toString() ==
+                              QLatin1String("wallet")) {
             if (!m_dbHandler->payFromWallet(session.userId, total, orderId)) {
                 m_dbHandler->updateOrderStatus(orderId, QString(OrderStatus::Cancelled));
                 response[QLatin1String("success")] = false;
@@ -722,14 +733,13 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
                 m_dbHandler->consumeCoupon(couponId);
         }
         sendJson(response);
-    }
-    else if (command == QLatin1String("submit_review")) {
+    } else if (command == QLatin1String("submit_review")) {
         const int orderId = request.value(QLatin1String("order_id")).toInt();
 
         // Only the customer who received the order may review it.
         QSqlQuery details = m_dbHandler->getOrderDetails(orderId);
-        if (!details.next()
-            || details.value(QStringLiteral("customer_id")).toInt() != session.userId) {
+        if (!details.next() ||
+            details.value(QStringLiteral("customer_id")).toInt() != session.userId) {
             forbid(response, "You can only review your own orders.");
             return;
         }
@@ -737,10 +747,10 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         int restaurantId = details.value(QStringLiteral("restaurant_id")).toInt();
         const int customerId = session.userId;
 
-        const bool ok = m_dbHandler->submitReview(
-            orderId, restaurantId, customerId,
-            qBound(1, request.value(QLatin1String("rating")).toInt(), 5),
-            request.value(QLatin1String("review_text")).toString());
+        const bool ok =
+            m_dbHandler->submitReview(orderId, restaurantId, customerId,
+                                      qBound(1, request.value(QLatin1String("rating")).toInt(), 5),
+                                      request.value(QLatin1String("review_text")).toString());
         response[QLatin1String("success")] = ok;
         sendJson(response);
     }
@@ -766,15 +776,16 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         response[QLatin1String("type")] = QLatin1String("restaurant_list_response");
         response[QLatin1String("data")] = data;
         sendJson(response);
-    }
-    else if (command == QLatin1String("get_menu_items_for_restaurant")) {
+    } else if (command == QLatin1String("get_menu_items_for_restaurant")) {
         const int restaurantId = request.value(QLatin1String("restaurant_id")).toInt();
         // Admins browse every menu; restaurants only their own; customers
         // may read menus to fill their cart.
-        const bool allowed = isAdmin
-                             || session.role == QLatin1String("customer")
-                             || restaurantId == session.userId;
-        if (!allowed) { forbid(response, "You can only read your own restaurant's menu."); return; }
+        const bool allowed =
+            isAdmin || session.role == QLatin1String("customer") || restaurantId == session.userId;
+        if (!allowed) {
+            forbid(response, "You can only read your own restaurant's menu.");
+            return;
+        }
         QJsonArray data;
         const QVector<FoodItem> menu = m_dbHandler->getMenuForRestaurant(restaurantId);
         for (const FoodItem &item : menu) {
@@ -788,8 +799,7 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         response[QLatin1String("success")] = true;
         response[QLatin1String("data")] = data;
         sendJson(response);
-    }
-    else if (command == QLatin1String("set_meal_plan")) {
+    } else if (command == QLatin1String("set_meal_plan")) {
         // v2.12: the weekly plan belongs to the restaurant itself.  The
         // session decides whose plan is edited - a customer or another
         // restaurant can never rewrite someone else's kitchen week.
@@ -802,8 +812,8 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         const QJsonArray days = request.value(QLatin1String("plan")).toArray();
         for (const QJsonValue &day : days) {
             const QJsonObject row = day.toObject();
-            plan[row.value(QLatin1String("weekday")).toInt()]
-                .append(row.value(QLatin1String("food_id")).toInt());
+            plan[row.value(QLatin1String("weekday")).toInt()].append(
+                row.value(QLatin1String("food_id")).toInt());
         }
         response[QLatin1String("success")] = m_dbHandler->replaceMealPlan(restaurantId, plan);
         if (response.value(QLatin1String("success")).toBool())
@@ -812,8 +822,7 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
                                {QStringLiteral("days"), static_cast<int>(plan.size())},
                                {QStringLiteral("ip"), peerAddress()}}));
         sendJson(response);
-    }
-    else if (command == QLatin1String("get_meal_plan")) {
+    } else if (command == QLatin1String("get_meal_plan")) {
         // Every signed-in session may read a plan: customers pick their
         // reservation days from it, admins audit it.
         const int restaurantId = request.value(QLatin1String("restaurant_id")).toInt();
@@ -831,15 +840,16 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         response[QLatin1String("published")] = m_dbHandler->hasMealPlan(restaurantId);
         response[QLatin1String("data")] = data;
         sendJson(response);
-    }
-    else if (command == QLatin1String("update_profile")) {
+    } else if (command == QLatin1String("update_profile")) {
         const int userId = request.value(QLatin1String("user_id")).toInt();
-        if (userId != session.userId) { forbid(response, "Profiles can only be edited by their owner."); return; }
+        if (userId != session.userId) {
+            forbid(response, "Profiles can only be edited by their owner.");
+            return;
+        }
         const QJsonObject data = request.value(QLatin1String("data")).toObject();
-        const bool ok = m_dbHandler->updateUserDetails(
-            userId,
-            data.value(QLatin1String("username")).toString(),
-            data.value(QLatin1String("address")).toString());
+        const bool ok =
+            m_dbHandler->updateUserDetails(userId, data.value(QLatin1String("username")).toString(),
+                                           data.value(QLatin1String("address")).toString());
         response[QLatin1String("success")] = ok;
         sendJson(response);
     }
@@ -867,10 +877,8 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             sendJson(response);
             return;
         }
-        const int customerId =
-            order.value(QLatin1String("customer_id")).toInt();
-        const int restaurantId =
-            order.value(QLatin1String("restaurant_id")).toInt();
+        const int customerId = order.value(QLatin1String("customer_id")).toInt();
+        const int restaurantId = order.value(QLatin1String("restaurant_id")).toInt();
         if (customerId != session.userId) {
             forbid(response, "Only the order's own customer can announce it.");
             return;
@@ -880,8 +888,7 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         note[QLatin1String("data")] = QJsonObject{
             {QStringLiteral("order_id"), orderId},
             {QStringLiteral("restaurant_id"), restaurantId},
-            {QStringLiteral("total_price"),
-             order.value(QLatin1String("total_price")).toDouble()},
+            {QStringLiteral("total_price"), order.value(QLatin1String("total_price")).toDouble()},
             // Stamped by the server from the authenticated session - clients
             // cannot spoof someone else's name into restaurant dashboards.
             {QStringLiteral("customer"), session.username}};
@@ -908,27 +915,22 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             sendJson(response);
             return;
         }
-        const int customerId =
-            order.value(QLatin1String("customer_id")).toInt();
-        const int restaurantId =
-            order.value(QLatin1String("restaurant_id")).toInt();
+        const int customerId = order.value(QLatin1String("customer_id")).toInt();
+        const int restaurantId = order.value(QLatin1String("restaurant_id")).toInt();
         if (session.userId != customerId && session.userId != restaurantId) {
-            forbid(response,
-                   "Chat is private to the order's customer and restaurant.");
+            forbid(response, "Chat is private to the order's customer and restaurant.");
             return;
         }
         QJsonObject chatMsg;
-        chatMsg[QLatin1String("type")] =
-            QLatin1String("new_chat_message_notification");
-        chatMsg[QLatin1String("data")] = QJsonObject{
-            {QStringLiteral("order_id"), orderId},
-            {QStringLiteral("sender"), session.username},
-            {QStringLiteral("message_text"),
-             request.value(QLatin1String("message_text")).toString()}};
+        chatMsg[QLatin1String("type")] = QLatin1String("new_chat_message_notification");
+        chatMsg[QLatin1String("data")] =
+            QJsonObject{{QStringLiteral("order_id"), orderId},
+                        {QStringLiteral("sender"), session.username},
+                        {QStringLiteral("message_text"),
+                         request.value(QLatin1String("message_text")).toString()}};
         response[QLatin1String("success")] = true;
         sendJson(response);
-        emit notificationForOrderParties(
-            QList<int>{customerId, restaurantId}, chatMsg, this);
+        emit notificationForOrderParties(QList<int>{customerId, restaurantId}, chatMsg, this);
     }
 
     // --------------------------- unknown command -------------------------

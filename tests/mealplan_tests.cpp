@@ -17,11 +17,9 @@ class MealPlanTests : public QObject
 
     int restaurantId()
     {
-        const int id =
-            DataBaseHandler::instance().getUserId(QStringLiteral("plan_kitchen"));
+        const int id = DataBaseHandler::instance().getUserId(QStringLiteral("plan_kitchen"));
         if (id <= 0)
-            QTest::qFail("plan_kitchen must be registered in initTestCase",
-                         __FILE__, __LINE__);
+            QTest::qFail("plan_kitchen must be registered in initTestCase", __FILE__, __LINE__);
         return id;
     }
 
@@ -85,18 +83,21 @@ private slots:
         QVERIFY(db.planFoodIds(kitchen, 0).isEmpty());
 
         const QHash<int, QList<int>> week = {
-            {0, {1, 2}}, {2, {1, 3}}, {4, {2}}, {6, {1}},
+            {0, {1, 2}},
+            {2, {1, 3}},
+            {4, {2}},
+            {6, {1}},
         };
         QVERIFY(db.replaceMealPlan(kitchen, week));
         QVERIFY(db.hasMealPlan(kitchen));
 
         QCOMPARE(db.planFoodIds(kitchen, 0), QSet<int>({1, 2}));
-        QCOMPARE(db.planFoodIds(kitchen, 1), QSet<int>());   // nothing that day
+        QCOMPARE(db.planFoodIds(kitchen, 1), QSet<int>()); // nothing that day
         QCOMPARE(db.planFoodIds(kitchen, 2), QSet<int>({1, 3}));
         QCOMPARE(db.planFoodIds(kitchen, 4), QSet<int>({2}));
         QCOMPARE(db.planFoodIds(kitchen, 6), QSet<int>({1}));
         QCOMPARE(db.planFoodIds(kitchen, 5), QSet<int>());
-        QVERIFY(db.planFoodIds(kitchen, 7).isEmpty());       // out of range
+        QVERIFY(db.planFoodIds(kitchen, 7).isEmpty()); // out of range
 
         QSqlQuery rows = db.getMealPlan(kitchen);
         int rowCount = 0;
@@ -119,7 +120,7 @@ private slots:
 
         QVERIFY(db.replaceMealPlan(kitchen, QHash<int, QList<int>>{{0, {1, 2, 3}}}));
         QVERIFY(db.replaceMealPlan(kitchen, QHash<int, QList<int>>{{1, {2}}}));
-        QCOMPARE(db.planFoodIds(kitchen, 0), QSet<int>());   // old day gone
+        QCOMPARE(db.planFoodIds(kitchen, 0), QSet<int>()); // old day gone
         QCOMPARE(db.planFoodIds(kitchen, 1), QSet<int>({2}));
 
         QVERIFY(db.replaceMealPlan(kitchen, QHash<int, QList<int>>())); // clear
@@ -167,8 +168,7 @@ private slots:
         QVERIFY(db.replaceMealPlan(kitchen, QHash<int, QList<int>>()));
 
         // ...and the neighbouring restaurant is unaffected either way.
-        const int other =
-            db.getUserId(QStringLiteral("plan_kitchen"));
+        const int other = db.getUserId(QStringLiteral("plan_kitchen"));
         QCOMPARE(other, kitchen);
     }
 
@@ -179,8 +179,7 @@ private slots:
         auto &db = DataBaseHandler::instance();
         const int kitchen = restaurantId();
 
-        QVERIFY(db.replaceMealPlan(kitchen, QHash<int, QList<int>>{{0, {1, 3}},
-                                                                   {3, {1}}}));
+        QVERIFY(db.replaceMealPlan(kitchen, QHash<int, QList<int>>{{0, {1, 3}}, {3, {1}}}));
         QVERIFY(db.deleteFoodItem(3));
         QCOMPARE(db.planFoodIds(kitchen, 0), QSet<int>({1}));
         QCOMPARE(db.planFoodIds(kitchen, 3), QSet<int>({1}));

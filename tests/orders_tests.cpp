@@ -16,21 +16,17 @@ class OrdersTests : public QObject
 
     int restaurantId()
     {
-        const int id =
-            DataBaseHandler::instance().getUserId(QStringLiteral("pizza_place"));
+        const int id = DataBaseHandler::instance().getUserId(QStringLiteral("pizza_place"));
         if (id <= 0)
-            QTest::qFail("pizza_place must be registered in initTestCase",
-                         __FILE__, __LINE__);
+            QTest::qFail("pizza_place must be registered in initTestCase", __FILE__, __LINE__);
         return id;
     }
 
     int customerId()
     {
-        const int id =
-            DataBaseHandler::instance().getUserId(QStringLiteral("orderer"));
+        const int id = DataBaseHandler::instance().getUserId(QStringLiteral("orderer"));
         if (id <= 0)
-            QTest::qFail("orderer must be registered in initTestCase",
-                         __FILE__, __LINE__);
+            QTest::qFail("orderer must be registered in initTestCase", __FILE__, __LINE__);
         return id;
     }
 
@@ -72,8 +68,7 @@ private slots:
         QVERIFY(OrderStatus::isValid(QStringLiteral("delivered")));
         QVERIFY(!OrderStatus::isValid(QStringLiteral("delivered ")));
         QVERIFY(!OrderStatus::isValid(QStringLiteral("Unknown")));
-        QCOMPARE(OrderStatus::toPersian(QStringLiteral("mystery")),
-                 QStringLiteral("mystery"));
+        QCOMPARE(OrderStatus::toPersian(QStringLiteral("mystery")), QStringLiteral("mystery"));
     }
 
     //! The happy path: order + items are stored, names are snapshotted
@@ -89,22 +84,19 @@ private slots:
         orderData[QLatin1String("customer_id")] = customerId();
         orderData[QLatin1String("total_price")] = 700'000.0;
         orderData[QLatin1String("status")] = QString(OrderStatus::Pending);
-        orderData[QLatin1String("created_at")] =
-            QStringLiteral("2026-11-05 12:00:00");
+        orderData[QLatin1String("created_at")] = QStringLiteral("2026-11-05 12:00:00");
         const int orderId = db.createNewOrder(orderData);
         QVERIFY(orderId > 0);
 
         QMap<int, CartItem> items;
         CartItem pizza;
-        pizza.foodData = QJsonObject{{"id", menu.at(0).id},
-                                     {"name", menu.at(0).name},
-                                     {"price", menu.at(0).price}};
+        pizza.foodData = QJsonObject{
+            {"id", menu.at(0).id}, {"name", menu.at(0).name}, {"price", menu.at(0).price}};
         pizza.quantity = 2;
         items.insert(menu.at(0).id, pizza);
         CartItem drink;
-        drink.foodData = QJsonObject{{"id", menu.at(1).id},
-                                     {"name", menu.at(1).name},
-                                     {"price", menu.at(1).price}};
+        drink.foodData = QJsonObject{
+            {"id", menu.at(1).id}, {"name", menu.at(1).name}, {"price", menu.at(1).price}};
         drink.quantity = 1;
         items.insert(menu.at(1).id, drink);
         QVERIFY(db.addOrderItems(orderId, items));
@@ -119,8 +111,8 @@ private slots:
         QSqlQuery saved = db.getOrderItems(orderId);
         double total = 0.0;
         while (saved.next()) {
-            total += saved.value(QStringLiteral("price_per_item")).toDouble()
-                     * saved.value(QStringLiteral("quantity")).toInt();
+            total += saved.value(QStringLiteral("price_per_item")).toDouble() *
+                     saved.value(QStringLiteral("quantity")).toInt();
         }
         QCOMPARE(total, 700'000.0);
     }
@@ -156,8 +148,7 @@ private slots:
         // The status was NOT corrupted by the invalid attempts.
         QSqlQuery after = db.getOrderDetails(orderId);
         QVERIFY(after.next());
-        QCOMPARE(after.value(QStringLiteral("status")).toString(),
-                 QString(OrderStatus::Delivered));
+        QCOMPARE(after.value(QStringLiteral("status")).toString(), QString(OrderStatus::Delivered));
     }
 
     //! A cancelled order is a legal terminal state, not an error.
@@ -190,8 +181,7 @@ private slots:
         QSqlQuery pragma;
         QVERIFY(pragma.exec(QStringLiteral("PRAGMA journal_mode")));
         QVERIFY(pragma.next());
-        QCOMPARE(pragma.value(0).toString().toLower(),
-                 QStringLiteral("wal"));
+        QCOMPARE(pragma.value(0).toString().toLower(), QStringLiteral("wal"));
         QVERIFY(pragma.exec(QStringLiteral("PRAGMA synchronous")));
         QVERIFY(pragma.next());
         // synchronous=NORMAL (1) - FULL (2) is only for the rollback journal.

@@ -28,7 +28,13 @@
 class Logger
 {
 public:
-    enum class Level { Debug = 0, Info = 1, Warning = 2, Error = 3 };
+    enum class Level
+    {
+        Debug = 0,
+        Info = 1,
+        Warning = 2,
+        Error = 3
+    };
 
     static Logger &instance()
     {
@@ -37,8 +43,8 @@ public:
     }
 
     //! \p filePath may be empty: the logger then only writes to stderr.
-    void configure(const QString &filePath, Level minLevel,
-                   qint64 rotateBytes = 5 * 1024 * 1024, int keepFiles = 3)
+    void configure(const QString &filePath, Level minLevel, qint64 rotateBytes = 5 * 1024 * 1024,
+                   int keepFiles = 3)
     {
         QMutexLocker lock(&m_mutex);
         m_minLevel = minLevel;
@@ -52,9 +58,9 @@ public:
         if (level < m_minLevel)
             return;
         const QString line = QStringLiteral("%1 [%2] %3: %4")
-                .arg(QDateTime::currentDateTime().toString(
-                         QStringLiteral("yyyy-MM-dd hh:mm:ss.zzz")),
-                     QString::fromLatin1(levelName(level)), component, message);
+                                 .arg(QDateTime::currentDateTime().toString(
+                                          QStringLiteral("yyyy-MM-dd hh:mm:ss.zzz")),
+                                      QString::fromLatin1(levelName(level)), component, message);
         QMutexLocker lock(&m_mutex);
         QTextStream(stderr) << line << '\n';
         if (m_file.isOpen()) {
@@ -75,10 +81,14 @@ public:
     static const char *levelName(Level level)
     {
         switch (level) {
-        case Level::Debug:   return "debug";
-        case Level::Info:    return "info";
-        case Level::Warning: return "warning";
-        case Level::Error:   return "error";
+        case Level::Debug:
+            return "debug";
+        case Level::Info:
+            return "info";
+        case Level::Warning:
+            return "warning";
+        case Level::Error:
+            return "error";
         }
         return "info";
     }
@@ -88,10 +98,12 @@ public:
     static Level levelFromString(const QString &value)
     {
         const QString v = value.trimmed().toLower();
-        if (v == QLatin1String("debug"))   return Level::Debug;
+        if (v == QLatin1String("debug"))
+            return Level::Debug;
         if (v == QLatin1String("warning") || v == QLatin1String("warn"))
             return Level::Warning;
-        if (v == QLatin1String("error"))   return Level::Error;
+        if (v == QLatin1String("error"))
+            return Level::Error;
         return Level::Info;
     }
 
@@ -110,8 +122,7 @@ private:
         if (filePath.isEmpty())
             return; // stderr-only mode
         QDir().mkpath(QFileInfo(filePath).absolutePath());
-        if (!m_file.open(QIODevice::WriteOnly | QIODevice::Append
-                         | QIODevice::Text))
+        if (!m_file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text))
             return; // unwritable path: stay on stderr instead of dying
         m_stream.setDevice(&m_file);
     }
@@ -143,13 +154,13 @@ private:
 };
 
 //! Short call-site helpers: LOG_INFO("server", "listening on 1234").
-#define LOG_DEBUG(component, message) \
+#define LOG_DEBUG(component, message)                                                              \
     Logger::instance().log(Logger::Level::Debug, (component), (message))
-#define LOG_INFO(component, message) \
+#define LOG_INFO(component, message)                                                               \
     Logger::instance().log(Logger::Level::Info, (component), (message))
-#define LOG_WARNING(component, message) \
+#define LOG_WARNING(component, message)                                                            \
     Logger::instance().log(Logger::Level::Warning, (component), (message))
-#define LOG_ERROR(component, message) \
+#define LOG_ERROR(component, message)                                                              \
     Logger::instance().log(Logger::Level::Error, (component), (message))
 
 #endif // LOGGER_H

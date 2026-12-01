@@ -21,7 +21,12 @@ class LoginDialog : public QDialog
 {
     Q_OBJECT
 public:
-    enum class Mode { Customer, Restaurant, Admin };
+    enum class Mode
+    {
+        Customer,
+        Restaurant,
+        Admin
+    };
 
     explicit LoginDialog(Mode mode, QWidget *parent = nullptr);
 

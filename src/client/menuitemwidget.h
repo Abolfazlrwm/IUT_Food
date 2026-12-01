@@ -4,7 +4,9 @@
 #include <QWidget>
 #include <QJsonObject>
 
-namespace Ui { class MenuItemWidget; }
+namespace Ui {
+class MenuItemWidget;
+}
 
 //! One row of the restaurant menu: name, price, quantity spinner and an
 //! "add to cart" button.

@@ -40,10 +40,8 @@ public:
 
     //! Remembers the connection settings and (re)connects.  Safe to call
     //! while a connection attempt is already running.
-    void connectToServer(const QString &host = QStringLiteral("127.0.0.1"),
-                         quint16 port = 1234,
-                         bool useTls = false,
-                         bool acceptSelfSigned = true);
+    void connectToServer(const QString &host = QStringLiteral("127.0.0.1"), quint16 port = 1234,
+                         bool useTls = false, bool acceptSelfSigned = true);
     void disconnectFromServer();
     bool isConnected() const;
     //! True when the current socket is an encrypted QSslSocket.

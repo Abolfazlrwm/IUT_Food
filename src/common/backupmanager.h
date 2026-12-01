@@ -38,8 +38,8 @@ public:
 
     //! \p dbPath may be empty (backups disabled).  \p keepFiles has a
     //! floor of 1 so a bad value can never wipe the directory.
-    void configure(const QString &dbPath, const QString &directory,
-                   int intervalMinutes, int keepFiles)
+    void configure(const QString &dbPath, const QString &directory, int intervalMinutes,
+                   int keepFiles)
     {
         m_dbPath = dbPath;
         m_dir = directory;
@@ -72,8 +72,7 @@ public:
         // VACUUM INTO refuses to overwrite an existing file.  Fixed
         // width keeps lexical order == chronological order for pruning.
         const QString stamp =
-            QDateTime::currentDateTime().toString(
-                QStringLiteral("yyyyMMdd-HHmmss-zzz"));
+            QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz"));
         QString dest = m_dir + QStringLiteral("/iut_food-backup-%1.db").arg(stamp);
         // v2.8 fix: a coarse clock tick can hand two rapid snapshots the
         // same millisecond stamp, and VACUUM INTO refuses to overwrite an
@@ -82,30 +81,27 @@ public:
         // chronological order, so pruning stays correct.
         for (int bump = 2; QFileInfo::exists(dest) && bump < 1000; ++bump) {
             dest = m_dir + QStringLiteral("/iut_food-backup-%1-%2.db")
-                       .arg(stamp)
-                       .arg(bump, 3, 10, QLatin1Char('0'));
+                               .arg(stamp)
+                               .arg(bump, 3, 10, QLatin1Char('0'));
         }
 
         // A throwaway named connection: addDatabase with the same name
         // twice would warn, so uniquify with a millisecond counter.
         static quint64 sequence = 0;
-        const QString connection =
-            QStringLiteral("iut-food-backup-%1").arg(quint64(sequence++));
+        const QString connection = QStringLiteral("iut-food-backup-%1").arg(quint64(sequence++));
         QString failure;
         {
-            QSqlDatabase db = QSqlDatabase::addDatabase(
-                QStringLiteral("QSQLITE"), connection);
+            QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
             db.setDatabaseName(m_dbPath);
             if (!db.open()) {
-                failure = QStringLiteral("cannot open %1: %2")
-                              .arg(m_dbPath, db.lastError().text());
+                failure = QStringLiteral("cannot open %1: %2").arg(m_dbPath, db.lastError().text());
             } else {
                 QSqlQuery vacuum(db);
                 vacuum.prepare(QStringLiteral("VACUUM INTO :dest"));
                 vacuum.bindValue(QStringLiteral(":dest"), dest);
                 if (!vacuum.exec()) {
-                    failure = QStringLiteral("VACUUM INTO failed: %1")
-                                  .arg(vacuum.lastError().text());
+                    failure =
+                        QStringLiteral("VACUUM INTO failed: %1").arg(vacuum.lastError().text());
                 }
             }
         }
@@ -166,10 +162,8 @@ private:
     //! are zero-padded timestamps, so lexical order == chronological.
     void pruneOldGenerations()
     {
-        QFileInfoList snaps = QDir(m_dir)
-                                  .entryInfoList(
-                                      QStringList{QStringLiteral("iut_food-backup-*.db")},
-                                      QDir::Files, QDir::Name);
+        QFileInfoList snaps = QDir(m_dir).entryInfoList(
+            QStringList{QStringLiteral("iut_food-backup-*.db")}, QDir::Files, QDir::Name);
         while (snaps.size() > m_keepFiles) {
             QFile::remove(snaps.takeFirst().absoluteFilePath());
         }

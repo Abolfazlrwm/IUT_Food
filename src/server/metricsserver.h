@@ -93,11 +93,13 @@ public:
             << QStringLiteral("# TYPE iut_food_sessions_total counter")
             << QStringLiteral("iut_food_sessions_total %1")
                    .arg(sessions ? qlonglong(sessions->totalOpened()) : qlonglong(0))
-            << QStringLiteral("# HELP iut_food_connections_accepted_total TCP connections accepted.")
+            << QStringLiteral(
+                   "# HELP iut_food_connections_accepted_total TCP connections accepted.")
             << QStringLiteral("# TYPE iut_food_connections_accepted_total counter")
             << QStringLiteral("iut_food_connections_accepted_total %1")
                    .arg(counter(&ServerStats::connectionsAccepted))
-            << QStringLiteral("# HELP iut_food_tls_connections_total Connections that completed a TLS handshake.")
+            << QStringLiteral(
+                   "# HELP iut_food_tls_connections_total Connections that completed a TLS handshake.")
             << QStringLiteral("# TYPE iut_food_tls_connections_total counter")
             << QStringLiteral("iut_food_tls_connections_total %1")
                    .arg(counter(&ServerStats::tlsConnections))
@@ -105,11 +107,13 @@ public:
             << QStringLiteral("# TYPE iut_food_requests_served_total counter")
             << QStringLiteral("iut_food_requests_served_total %1")
                    .arg(counter(&ServerStats::requestsServed))
-            << QStringLiteral("# HELP iut_food_requests_rejected_total Rate-limit / frame-cap rejections.")
+            << QStringLiteral(
+                   "# HELP iut_food_requests_rejected_total Rate-limit / frame-cap rejections.")
             << QStringLiteral("# TYPE iut_food_requests_rejected_total counter")
             << QStringLiteral("iut_food_requests_rejected_total %1")
                    .arg(counter(&ServerStats::requestsRejected))
-            << QStringLiteral("# HELP iut_food_auth_failures_total Missing, expired or low-role tokens.")
+            << QStringLiteral(
+                   "# HELP iut_food_auth_failures_total Missing, expired or low-role tokens.")
             << QStringLiteral("# TYPE iut_food_auth_failures_total counter")
             << QStringLiteral("iut_food_auth_failures_total %1")
                    .arg(counter(&ServerStats::authFailures));
@@ -140,9 +144,7 @@ protected:
             m_buffers.remove(socket);
 
             const QString headText = QString::fromUtf8(head);
-            const QString firstLine = headText
-                                          .section(QLatin1Char('\n'), 0, 0)
-                                          .simplified();
+            const QString firstLine = headText.section(QLatin1Char('\n'), 0, 0).simplified();
             const QStringList parts = firstLine.split(QLatin1Char(' '), Qt::SkipEmptyParts);
             const QString method = parts.value(0).toUpper();
             const QString path = parts.value(1);
@@ -156,8 +158,7 @@ protected:
                               method == QLatin1String("HEAD"));
                 return;
             }
-            writeResponse(socket, 200,
-                          renderMetrics(QDateTime::currentMSecsSinceEpoch()),
+            writeResponse(socket, 200, renderMetrics(QDateTime::currentMSecsSinceEpoch()),
                           method == QLatin1String("HEAD"));
         });
     }
@@ -167,10 +168,10 @@ private:
                               bool headOnly = false)
     {
         const QByteArray payload = body.toUtf8();
-        const char *reason = status == 200 ? "OK"
-                            : status == 404 ? "Not Found"
-                            : status == 405 ? "Method Not Allowed"
-                                            : "Internal Server Error";
+        const char *reason = status == 200   ? "OK"
+                             : status == 404 ? "Not Found"
+                             : status == 405 ? "Method Not Allowed"
+                                             : "Internal Server Error";
         QByteArray head;
         head += QByteArray("HTTP/1.1 ") + QByteArray::number(status) + ' ' + reason + "\r\n";
         head += "Content-Type: text/plain; version=0.0.4; charset=utf-8\r\n";

@@ -8,14 +8,13 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 
-MenuDialog::MenuDialog(int restaurantId, const QString &restaurantName,
-                       DataBaseHandler *dbHandler, int userId, QWidget *parent)
-    : QDialog(parent), ui(new Ui::MenuDialog), m_dbHandler(dbHandler),
-      m_restaurantId(restaurantId), m_userId(userId), m_restaurantName(restaurantName)
+MenuDialog::MenuDialog(int restaurantId, const QString &restaurantName, DataBaseHandler *dbHandler,
+                       int userId, QWidget *parent)
+    : QDialog(parent), ui(new Ui::MenuDialog), m_dbHandler(dbHandler), m_restaurantId(restaurantId),
+      m_userId(userId), m_restaurantName(restaurantName)
 {
     ui->setupUi(this);
-    ui->restaurantNameLabel->setText(
-        QStringLiteral("منوی رستوران %1").arg(restaurantName));
+    ui->restaurantNameLabel->setText(QStringLiteral("منوی رستوران %1").arg(restaurantName));
     ui->restaurantNameLabel->setStyleSheet(QStringLiteral("font-weight: bold; font-size: 15px;"));
 
     if (auto *closeButton = ui->buttonBox->button(QDialogButtonBox::Close))
@@ -29,8 +28,7 @@ MenuDialog::MenuDialog(int restaurantId, const QString &restaurantName,
         m_favoriteButton = new QPushButton(this);
         m_favoriteButton->setCursor(Qt::PointingHandCursor);
         ui->verticalLayout->insertWidget(1, m_favoriteButton);
-        connect(m_favoriteButton, &QPushButton::clicked,
-                this, &MenuDialog::toggleFavorite);
+        connect(m_favoriteButton, &QPushButton::clicked, this, &MenuDialog::toggleFavorite);
         refreshFavoriteButton();
     }
 
@@ -39,22 +37,19 @@ MenuDialog::MenuDialog(int restaurantId, const QString &restaurantName,
     m_searchEdit = new QLineEdit(this);
     m_searchEdit->setPlaceholderText(QStringLiteral("جستجوی غذا در این منو…"));
     m_searchEdit->setClearButtonEnabled(true);
-    ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->menuListWidget),
-                                     m_searchEdit);
-    connect(m_searchEdit, &QLineEdit::textChanged,
-            this, &MenuDialog::applyMenuFilter);
+    ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->menuListWidget), m_searchEdit);
+    connect(m_searchEdit, &QLineEdit::textChanged, this, &MenuDialog::applyMenuFilter);
 
     // v2.12: the weekly plan, read-only - which dishes the kitchen
     // serves on which day, and the reference for scheduled reservations.
     auto *mealPlanButton = new QPushButton(QStringLiteral("برنامه هفتگی"), this);
     mealPlanButton->setCursor(Qt::PointingHandCursor);
-    mealPlanButton->setToolTip(
-        QStringLiteral("بررسی کنید هر روز هفته چه غذاهایی می‌پزد"));
+    mealPlanButton->setToolTip(QStringLiteral(
+        "بررسی کنید هر روز هفته چه غذاهایی می‌پزد"));
     ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->menuListWidget) + 1,
                                      mealPlanButton);
     connect(mealPlanButton, &QPushButton::clicked, this, [this]() {
-        MealPlanDialog *plan = MealPlanDialog::viewer(
-            m_restaurantId, m_restaurantName, this);
+        MealPlanDialog *plan = MealPlanDialog::viewer(m_restaurantId, m_restaurantName, this);
         plan->setAttribute(Qt::WA_DeleteOnClose);
         plan->show();
     });
@@ -72,8 +67,9 @@ void MenuDialog::refreshFavoriteButton()
     if (!m_dbHandler || !m_favoriteButton)
         return;
     const bool fav = m_dbHandler->isFavorite(m_userId, m_restaurantId);
-    m_favoriteButton->setText(fav ? QStringLiteral("حذف از علاقه‌مندی‌ها")
-                                  : QStringLiteral("افزودن به علاقه‌مندی‌ها"));
+    m_favoriteButton->setText(
+        fav ? QStringLiteral("حذف از علاقه‌مندی‌ها")
+            : QStringLiteral("افزودن به علاقه‌مندی‌ها"));
 }
 
 void MenuDialog::toggleFavorite()
@@ -125,7 +121,7 @@ void MenuDialog::applyMenuFilter()
         QString name = ui->menuListWidget->item(row)->data(Qt::UserRole).toString();
         name.remove(QChar(0x200C));
         name.remove(QChar(0x200F));
-        ui->menuListWidget->item(row)->setHidden(
-            !showAll && !name.contains(needle, Qt::CaseInsensitive));
+        ui->menuListWidget->item(row)->setHidden(!showAll &&
+                                                 !name.contains(needle, Qt::CaseInsensitive));
     }
 }

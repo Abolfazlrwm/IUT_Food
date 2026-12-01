@@ -39,13 +39,12 @@ class MetricsTests : public QObject
         sock.connectToHost(QHostAddress::LocalHost, m_port);
         QElapsedTimer timer;
         timer.start();
-        while (sock.state() != QAbstractSocket::ConnectedState
-               && timer.elapsed() < ms)
+        while (sock.state() != QAbstractSocket::ConnectedState && timer.elapsed() < ms)
             QTest::qWait(25);
         if (sock.state() != QAbstractSocket::ConnectedState) {
-            QTest::qFail(qPrintable(QStringLiteral("metrics connect failed: %1")
-                                        .arg(sock.errorString())),
-                         __FILE__, __LINE__);
+            QTest::qFail(
+                qPrintable(QStringLiteral("metrics connect failed: %1").arg(sock.errorString())),
+                __FILE__, __LINE__);
             return {};
         }
         sock.write(request);
@@ -56,8 +55,8 @@ class MetricsTests : public QObject
             QTest::qWait(20);
             all_response += sock.readAll();
             const int headEnd = all_response.indexOf("\r\n\r\n");
-            if (headEnd >= 0
-                && all_response.size() >= headEnd + 4 + parseContentLength(all_response))
+            if (headEnd >= 0 &&
+                all_response.size() >= headEnd + 4 + parseContentLength(all_response))
                 break;
         }
         return all_response;
@@ -71,8 +70,7 @@ class MetricsTests : public QObject
         const int at = response.indexOf("Content-Length: ");
         if (at < 0)
             return 0;
-        const QByteArray value = response.mid(at + 16,
-                                              response.indexOf("\r\n", at) - at - 16);
+        const QByteArray value = response.mid(at + 16, response.indexOf("\r\n", at) - at - 16);
         return value.toInt();
     }
 
@@ -120,8 +118,8 @@ private slots:
         QCOMPARE(typeCount, 9);
         QCOMPARE(sampleCount, helpCount); // each family reports one sample
 
-        QVERIFY(body.contains(QStringLiteral(
-            "iut_food_build_info{version=\"%1\"} 1").arg(IUT_FOOD_VERSION)));
+        QVERIFY(body.contains(
+            QStringLiteral("iut_food_build_info{version=\"%1\"} 1").arg(IUT_FOOD_VERSION)));
         QVERIFY(body.contains(QStringLiteral("iut_food_uptime_seconds ")));
         QVERIFY(body.contains(QStringLiteral("iut_food_sessions_active ")));
         QVERIFY(body.contains(QStringLiteral("iut_food_sessions_total ")));
@@ -136,28 +134,28 @@ private slots:
     //! and the uptime is measured in whole seconds from server start.
     void gaugesTrackReality()
     {
-        const QString token = m_server->sessions().openSession(
-            QStringLiteral("metrics_probe"), QStringLiteral("customer"), 42,
-            QDateTime::currentMSecsSinceEpoch());
+        const QString token = m_server->sessions().openSession(QStringLiteral("metrics_probe"),
+                                                               QStringLiteral("customer"), 42,
+                                                               QDateTime::currentMSecsSinceEpoch());
         QVERIFY(token.size() == 64);
 
         const QString body = m_metrics->renderMetrics();
         const int active = valueOf(body, QStringLiteral("iut_food_sessions_active"));
         QVERIFY2(active >= 1, qPrintable(QStringLiteral("active sessions: %1").arg(active)));
-        const qlonglong uptime =
-            valueOf(body, QStringLiteral("iut_food_uptime_seconds"));
+        const qlonglong uptime = valueOf(body, QStringLiteral("iut_food_uptime_seconds"));
         QVERIFY(uptime >= 0);
 
         m_server->sessions().revoke(token);
-        QVERIFY(valueOf(m_metrics->renderMetrics(),
-                        QStringLiteral("iut_food_sessions_active")) == active - 1);
+        QVERIFY(valueOf(m_metrics->renderMetrics(), QStringLiteral("iut_food_sessions_active")) ==
+                active - 1);
     }
 
     //! GET /metrics answers 200 with the Prometheus content type and the
     //! rendered families as the body - what a real scraper consumes.
     void httpGetServesPrometheusBody()
     {
-        const QByteArray response = httpGet(QByteArrayLiteral("GET /metrics HTTP/1.1\r\nHost: localhost\r\nAccept: text/plain\r\n\r\n"));
+        const QByteArray response = httpGet(QByteArrayLiteral(
+            "GET /metrics HTTP/1.1\r\nHost: localhost\r\nAccept: text/plain\r\n\r\n"));
         QVERIFY(response.startsWith("HTTP/1.1 200 OK\r\n"));
         QVERIFY(response.contains("Content-Type: text/plain; version=0.0.4; charset=utf-8\r\n"));
         const int bodyAt = response.indexOf("\r\n\r\n") + 4;
