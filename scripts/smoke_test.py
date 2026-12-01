@@ -222,13 +222,16 @@ def main():
           r.get("success") is False and r.get("error") == "forbidden", str(r)[:90])
 
     # ---- scheduled reservation (v2.11) --------------------------------------
+    # burger_bam never published a weekly plan, so a plain reservation
+    # against it stays the pure v2.11 rules check.
+    burger = next(x for x in restaurants if x["name"] == "برگر بام")
     soon = (datetime.datetime.now() + datetime.timedelta(hours=2)).isoformat(timespec="minutes")
     r = customer.request({"command": "place_order",
                           "customer_id": customer_id,
-                          "restaurant_id": pizza["id"],
-                          "total_price": 300000,
-                          "items": [{"id": 5, "name": "پیتزا پپرونی",
-                                     "price": 320000, "quantity": 1}],
+                          "restaurant_id": burger["id"],
+                          "total_price": 240000,
+                          "items": [{"id": 9, "name": "چیزبرگر دوبل",
+                                     "price": 240000, "quantity": 1}],
                           "scheduled_for": soon})
     check("scheduled reservation accepted",
           r.get("success") is True and r.get("scheduled_for") == soon,
@@ -247,6 +250,79 @@ def main():
     reserved = [o for o in r["data"] if o.get("scheduled_for") == soon]
     check("reserved pickup slot visible in get_orders", len(reserved) == 1,
           str(r["data"])[:90])
+
+    # ---- weekly meal plan (v2.12) --------------------------------------------
+    # The demo seed already publishes weeks for the kebab and the pizza
+    # kitchens.  Reading needs any session; publishing belongs to the
+    # restaurant itself.
+    def plan_weekday(dt):
+        """Saturday-based weekday (0=شنبه .. 6=جمعه) of a datetime."""
+        return (dt.weekday() + 2) % 7
+
+    r = customer.request({"command": "get_meal_plan", "restaurant_id": rid})
+    kebab_plan = r.get("data", [])
+    check("get_meal_plan returns the published week",
+          r.get("success") is True and r.get("published") is True
+          and len(kebab_plan) >= 10
+          and all("name" in row and "price" in row for row in kebab_plan),
+          f"n={len(kebab_plan)}")
+
+    r = customer.request({"command": "set_meal_plan", "restaurant_id": rid,
+                          "plan": []})
+    check("customer cannot publish a meal plan",
+          r.get("success") is False and r.get("error") == "forbidden", str(r)[:90])
+
+    restaurant = Client("pizza")
+    r = restaurant.request({"command": "login", "username": "pizza_pardis",
+                            "password": "123456"})
+    check("login restaurant", r.get("success") is True, str(r)[:80])
+
+    # Republish the pizza week through the wire: پپرونی (id 5) on
+    # شنبه/دوشنبه/چهارشنبه, the special + drink on یکشنبه.
+    pizza_week = [{"weekday": 0, "food_id": 5}, {"weekday": 2, "food_id": 5},
+                  {"weekday": 4, "food_id": 5}, {"weekday": 1, "food_id": 6},
+                  {"weekday": 1, "food_id": 8}]
+    r = restaurant.request({"command": "set_meal_plan", "restaurant_id": pizza["id"],
+                            "plan": pizza_week})
+    check("set_meal_plan published", r.get("success") is True, str(r)[:90])
+
+    r = restaurant.request({"command": "get_meal_plan", "restaurant_id": pizza["id"]})
+    rows = r.get("data", [])
+    check("meal plan round trip",
+          r.get("success") is True and len(rows) == 5
+          and sorted(row["weekday"] for row in rows) == [0, 1, 1, 2, 4],
+          str(rows)[:90])
+
+    # A reservation must land on a weekday the dish is ticked for.  Every
+    # weekday occurs exactly once inside the 7-day reservation horizon,
+    # so pick the next Saturday/Monday/Wednesday strictly after today.
+    def slot_days_ahead(days):
+        return (datetime.datetime.now() + datetime.timedelta(days=days)).isoformat(timespec="minutes")
+
+    on_plan_day = next(d for d in range(1, 7)
+                       if plan_weekday(datetime.datetime.now() + datetime.timedelta(days=d)) in (0, 2, 4))
+    off_plan_day = next(d for d in range(1, 7)
+                        if plan_weekday(datetime.datetime.now() + datetime.timedelta(days=d)) in (1, 3, 5, 6))
+
+    r = customer.request({"command": "place_order",
+                          "customer_id": customer_id,
+                          "restaurant_id": pizza["id"],
+                          "total_price": 320000,
+                          "items": [{"id": 5, "name": "پیتزا پپرونی",
+                                     "price": 320000, "quantity": 1}],
+                          "scheduled_for": slot_days_ahead(on_plan_day)})
+    check("on-plan reservation accepted", r.get("success") is True, str(r)[:90])
+
+    r = customer.request({"command": "place_order",
+                          "customer_id": customer_id,
+                          "restaurant_id": pizza["id"],
+                          "total_price": 320000,
+                          "items": [{"id": 5, "name": "پیتزا پپرونی",
+                                     "price": 320000, "quantity": 1}],
+                          "scheduled_for": slot_days_ahead(off_plan_day)})
+    check("off-plan reservation refused",
+          r.get("success") is False and r.get("error") == "off_plan"
+          and "برنامه هفتگی" in r.get("message", ""), str(r)[:90])
 
     # ---- restaurant-scoped order list -------------------------------------
     r = admin.request({"command": "get_orders", "restaurant_id": pizza["id"]})

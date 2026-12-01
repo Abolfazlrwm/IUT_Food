@@ -3,6 +3,7 @@
 #include "auditlog.h"
 #include "logger.h"
 #include "loginthrottle.h"
+#include "mealplan.h"
 #include "orderstatus.h"
 #include "reservation.h"
 #include "server.h"
@@ -13,6 +14,7 @@
 #include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QSet>
 #include <QSqlRecord>
 
 ConnectionHandler::ConnectionHandler(QTcpSocket *socket, DataBaseHandler *dbHandler,
@@ -599,6 +601,9 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         QString scheduledFor;
         const QString rawSchedule =
             request.value(QLatin1String("scheduled_for")).toString().trimmed();
+        // The items come along on every place_order; parsed once, used
+        // by the plan check below and by the persistence afterwards.
+        const QJsonArray itemsJson = request.value(QLatin1String("items")).toArray();
         if (!rawSchedule.isEmpty()) {
             const ReservationCheck reservation =
                 validateReservation(QDateTime::currentDateTime(), rawSchedule);
@@ -612,6 +617,33 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             scheduledFor = reservation.normalized;
             orderData.remove(QLatin1String("scheduled_for"));
             orderData[QLatin1String("scheduled_for")] = scheduledFor;
+
+            // v2.12: a scheduled order is a reservation against the
+            // restaurant's weekly plan.  A kitchen that never published
+            // a plan serves whatever its menu has; one that did, only
+            // serves the dishes it ticks for that weekday.
+            const QDate planDay = QDateTime::fromString(scheduledFor, Qt::ISODate).date();
+            if (m_dbHandler->hasMealPlan(orderData.value(QLatin1String("restaurant_id")).toInt())) {
+                const int weekday = MealPlan::weekdayOf(planDay);
+                const QSet<int> served = m_dbHandler->planFoodIds(
+                    orderData.value(QLatin1String("restaurant_id")).toInt(), weekday);
+                QStringList offPlan;
+                for (const QJsonValue &val : itemsJson) {
+                    const int foodId = val.toObject().value(QLatin1String("id")).toInt();
+                    if (!served.contains(foodId))
+                        offPlan.append(val.toObject().value(QLatin1String("name")).toString());
+                }
+                if (!offPlan.isEmpty()) {
+                    response[QLatin1String("success")] = false;
+                    response[QLatin1String("error")] = QLatin1String("off_plan");
+                    response[QLatin1String("message")] =
+                        QStringLiteral("برنامه هفتگی این رستوران برای روز %1 این غذاها را ندارد: %2.")
+                            .arg(MealPlan::dayName(weekday),
+                                 offPlan.join(QStringLiteral("، ")));
+                    sendJson(response);
+                    return;
+                }
+            }
         }
 
         // Optional coupon: validated + consumed server-side, the discount
@@ -640,7 +672,6 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         }
 
         QMap<int, CartItem> items;
-        const QJsonArray itemsJson = request.value(QLatin1String("items")).toArray();
         for (const QJsonValue &val : itemsJson) {
             const QJsonObject obj = val.toObject();
             CartItem item;
@@ -749,6 +780,49 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             data.append(obj);
         }
         response[QLatin1String("success")] = true;
+        response[QLatin1String("data")] = data;
+        sendJson(response);
+    }
+    else if (command == QLatin1String("set_meal_plan")) {
+        // v2.12: the weekly plan belongs to the restaurant itself.  The
+        // session decides whose plan is edited - a customer or another
+        // restaurant can never rewrite someone else's kitchen week.
+        const int restaurantId = request.value(QLatin1String("restaurant_id")).toInt();
+        if (restaurantId != session.userId) {
+            forbid(response, "Restaurants can only publish their own weekly plan.");
+            return;
+        }
+        QHash<int, QList<int>> plan;
+        const QJsonArray days = request.value(QLatin1String("plan")).toArray();
+        for (const QJsonValue &day : days) {
+            const QJsonObject row = day.toObject();
+            plan[row.value(QLatin1String("weekday")).toInt()]
+                .append(row.value(QLatin1String("food_id")).toInt());
+        }
+        response[QLatin1String("success")] = m_dbHandler->replaceMealPlan(restaurantId, plan);
+        if (response.value(QLatin1String("success")).toBool())
+            AUDIT(QStringLiteral("meal_plan_updated"), session.username,
+                  QJsonObject({{QStringLiteral("restaurant_id"), restaurantId},
+                               {QStringLiteral("days"), static_cast<int>(plan.size())},
+                               {QStringLiteral("ip"), peerAddress()}}));
+        sendJson(response);
+    }
+    else if (command == QLatin1String("get_meal_plan")) {
+        // Every signed-in session may read a plan: customers pick their
+        // reservation days from it, admins audit it.
+        const int restaurantId = request.value(QLatin1String("restaurant_id")).toInt();
+        QJsonArray data;
+        QSqlQuery plan = m_dbHandler->getMealPlan(restaurantId);
+        while (plan.next()) {
+            QJsonObject row;
+            row[QLatin1String("weekday")] = plan.value(QStringLiteral("weekday")).toInt();
+            row[QLatin1String("food_id")] = plan.value(QStringLiteral("food_id")).toInt();
+            row[QLatin1String("name")] = plan.value(QStringLiteral("name")).toString();
+            row[QLatin1String("price")] = plan.value(QStringLiteral("price")).toDouble();
+            data.append(row);
+        }
+        response[QLatin1String("success")] = true;
+        response[QLatin1String("published")] = m_dbHandler->hasMealPlan(restaurantId);
         response[QLatin1String("data")] = data;
         sendJson(response);
     }

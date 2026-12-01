@@ -68,6 +68,7 @@ set(IUT_CLIENT_LIB_SOURCES
     src/client/shoppingcartpopup.cpp src/client/shoppingcartpopup.h
     src/client/checkoutdialog.cpp src/client/checkoutdialog.h src/client/checkoutdialog.ui
     src/client/menudialog.cpp    src/client/menudialog.h    src/client/menudialog.ui
+    src/client/mealplandialog.cpp src/client/mealplandialog.h
     src/client/menuitemwidget.cpp src/client/menuitemwidget.h src/client/menuitemwidget.ui
     src/client/ordertrackerdialog.cpp src/client/ordertrackerdialog.h
     src/client/restaurantlistdialog.cpp src/client/restaurantlistdialog.h src/client/restaurantlistdialog.ui
@@ -208,6 +209,7 @@ if (Qt${QT_VERSION_MAJOR}Test_FOUND AND NOT ANDROID)
         wallet_tests
         coupon_tests
         orders_tests
+        mealplan_tests
         users_tests
         tls_tests
         logger_tests
