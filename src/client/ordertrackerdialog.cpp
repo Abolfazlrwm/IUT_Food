@@ -9,10 +9,10 @@ namespace {
 
 struct StepDef { const char *icon; const char *title; };
 const StepDef kSteps[] = {
-    {"🧾", "ثبت سفارش"},
-    {"👨‍🍳", "تأیید رستوران"},
-    {"🛵", "در حال ارسال"},
-    {"🍽", "تحویل شده"},
+    {"۱", "ثبت سفارش"},
+    {"۲", "تأیید رستوران"},
+    {"۳", "در حال ارسال"},
+    {"۴", "تحویل شده"},
 };
 constexpr int kStepCount = 4;
 
@@ -89,10 +89,10 @@ void OrderTrackerDialog::rebuild(const QString &status, bool cancelled)
     else if (status == OrderStatus::Shipped)   activeIndex = 2;
     else if (status == OrderStatus::Delivered) activeIndex = 3; // all steps done
 
-    m_titleLabel->setText(QStringLiteral("🚦 رهگیری زنده سفارش #%1").arg(m_orderId));
+    m_titleLabel->setText(QStringLiteral("رهگیری زنده سفارش #%1").arg(m_orderId));
     m_cancelledLabel->setVisible(cancelled);
     if (cancelled)
-        m_cancelledLabel->setText(QStringLiteral("❌ این سفارش لغو شده است."));
+        m_cancelledLabel->setText(QStringLiteral("این سفارش لغو شده است."));
 
     for (int i = 0; i < kStepCount; ++i) {
         const bool done = !cancelled && i <= activeIndex;
@@ -118,5 +118,5 @@ void OrderTrackerDialog::rebuild(const QString &status, bool cancelled)
 
     // The last step doubles as the success banner.
     if (!cancelled && activeIndex == kStepCount - 1)
-        m_titleLabel->setText(QStringLiteral("🎉 سفارش #%1 تحویل شد!").arg(m_orderId));
+        m_titleLabel->setText(QStringLiteral("سفارش #%1 تحویل شد!").arg(m_orderId));
 }

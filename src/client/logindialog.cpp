@@ -34,10 +34,10 @@ void LoginDialog::buildUi()
     layout->setSpacing(14);
 
     auto *title = new QLabel(m_mode == Mode::Customer
-                                 ? QStringLiteral("به IUT-Food خوش آمدید 🍔")
+                                 ? QStringLiteral("به IUT-Food خوش آمدید")
                                  : m_mode == Mode::Restaurant
-                                       ? QStringLiteral("پنل مدیریت رستوران 🍕")
-                                       : QStringLiteral("پنل مدیریت سیستم 🛡"));
+                                       ? QStringLiteral("پنل مدیریت رستوران")
+                                       : QStringLiteral("پنل مدیریت سیستم"));
     title->setObjectName("titleLabel");
     layout->addWidget(title);
 
@@ -87,7 +87,7 @@ void LoginDialog::buildUi()
     m_portEdit->setValidator(new QIntValidator(1, 65535, m_portEdit));
     connForm->addRow(QStringLiteral("آدرس سرور:"), m_hostEdit);
     connForm->addRow(QStringLiteral("درگاه:"), m_portEdit);
-    m_tlsCheck = new QCheckBox(QStringLiteral("رمزگذاری TLS 🔒"));
+    m_tlsCheck = new QCheckBox(QStringLiteral("رمزگذاری TLS"));
     // TLS is the default: credentials cross the network on every login, so
     // plaintext is the opt-OUT. Existing persisted settings still win.
     m_tlsCheck->setChecked(settings.value(QStringLiteral("connection/tls"), true).toBool());

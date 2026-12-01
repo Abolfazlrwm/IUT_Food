@@ -52,16 +52,16 @@ void ProfilePanel::refreshHistory()
         if (!scheduledFor.isEmpty()) {
             const QDateTime pickup =
                 QDateTime::fromString(scheduledFor, Qt::ISODate);
-            displayText += QStringLiteral(" — 🕒 تحویل رزروشده: %1")
+            displayText += QStringLiteral(" — تحویل رزروشده: %1")
                                .arg(pickup.isValid()
                                         ? pickup.toString(QStringLiteral("MM-dd hh:mm"))
                                         : scheduledFor);
         }
         if (discount > 0)
-            displayText += QStringLiteral(" — 🎟 تخفیف: %1 تومان")
+            displayText += QStringLiteral(" — تخفیف: %1 تومان")
                                .arg(QString::number(discount, 'f', 0));
         if (payment == QLatin1String("wallet"))
-            displayText += QStringLiteral(" — 🪙 کیف پول");
+            displayText += QStringLiteral(" — کیف پول");
         auto *item = new QListWidgetItem(displayText, m_historyList);
         item->setData(Qt::UserRole, orderId);
     }
@@ -84,10 +84,10 @@ void ProfilePanel::refreshWallet()
             const int orderId = tx.value(QStringLiteral("order_id")).toInt();
             QString text;
             if (kind == QLatin1String("topup"))
-                text = QStringLiteral("🟢 شارژ کیف پول — %1 تومان")
+                text = QStringLiteral("شارژ کیف پول — %1 تومان")
                            .arg(QString::number(amount, 'f', 0));
             else
-                text = QStringLiteral("🔵 پرداخت سفارش #%1 — %2 تومان")
+                text = QStringLiteral("پرداخت سفارش #%1 — %2 تومان")
                            .arg(orderId)
                            .arg(QString::number(amount, 'f', 0));
             text += QStringLiteral("  (%1)").arg(tx.value(QStringLiteral("created_at")).toString());
@@ -104,9 +104,9 @@ void ProfilePanel::setupUi()
 
     m_navigationList = new QListWidget(this);
     m_navigationList->setFixedWidth(170);
-    m_navigationList->addItem(QStringLiteral("📅 تاریخچه سفارشات"));
-    m_navigationList->addItem(QStringLiteral("💳 کیف پول"));
-    m_navigationList->addItem(QStringLiteral("⚙️ تنظیمات پروفایل"));
+    m_navigationList->addItem(QStringLiteral("تاریخچه سفارشات"));
+    m_navigationList->addItem(QStringLiteral("کیف پول"));
+    m_navigationList->addItem(QStringLiteral("تنظیمات پروفایل"));
 
     m_contentStack = new QStackedWidget(this);
     m_contentStack->addWidget(createHistoryPage());   // index 0
@@ -140,7 +140,7 @@ QWidget *ProfilePanel::createHistoryPage()
     layout->addWidget(new QLabel(QStringLiteral("تاریخچه سفارشات شما:"), page));
     layout->addWidget(m_historyList);
 
-    auto *reorderButton = new QPushButton(QStringLiteral("🔄 سفارش دوباره"), page);
+    auto *reorderButton = new QPushButton(QStringLiteral("سفارش دوباره"), page);
     reorderButton->setEnabled(false);
     layout->addWidget(reorderButton);
 
@@ -183,7 +183,7 @@ void ProfilePanel::reorderSelectedOrder()
 
     if (added > 0)
         QMessageBox::information(this, QStringLiteral("سفارش دوباره"),
-                                 QStringLiteral("%1 آیتم به سبد خرید اضافه شد 🛒\n"
+                                 QStringLiteral("%1 آیتم به سبد خرید اضافه شد\n"
                                                 "از دکمه سبد خرید می‌توانید checkout کنید.").arg(added));
 }
 
@@ -201,7 +201,7 @@ QWidget *ProfilePanel::createWalletPage()
     m_walletBalanceLabel->setStyleSheet(QStringLiteral("font-size: 22px; font-weight: bold;"));
     balanceLayout->addWidget(m_walletBalanceLabel);
 
-    auto *chargeButton = new QPushButton(QStringLiteral("➕ شارژ کیف پول"), balanceBox);
+    auto *chargeButton = new QPushButton(QStringLiteral("شارژ کیف پول"), balanceBox);
     balanceLayout->addWidget(chargeButton);
     layout->addWidget(balanceBox);
 
@@ -223,7 +223,7 @@ QWidget *ProfilePanel::createWalletPage()
         }
         refreshWallet();
         QMessageBox::information(this, QStringLiteral("شارژ شد"),
-                                 QStringLiteral("کیف پول شما با موفقیت شارژ شد ✅"));
+                                 QStringLiteral("کیف پول شما با موفقیت شارژ شد"));
     });
 
     return page;
@@ -299,7 +299,7 @@ QWidget *ProfilePanel::createOrderDetailPage()
     itemsList->setObjectName(QStringLiteral("itemsList"));
     itemsList->setMaximumHeight(110);
 
-    auto *deliveredButton = new QPushButton(QStringLiteral("✓ دریافت کردم"), page);
+    auto *deliveredButton = new QPushButton(QStringLiteral("دریافت کردم"), page);
     deliveredButton->setObjectName(QStringLiteral("deliveredButton"));
     deliveredButton->setVisible(false);
     connect(deliveredButton, &QPushButton::clicked, this, &ProfilePanel::markOrderDelivered);
@@ -428,10 +428,10 @@ void ProfilePanel::loadOrderDetails(int orderId)
     statusLabel->setText(QStringLiteral("وضعیت: %1").arg(OrderStatus::toPersian(status)));
 
     QString paymentText = (paymentMethod == QLatin1String("wallet"))
-                              ? QStringLiteral("پرداخت: کیف پول 🪙")
-                              : QStringLiteral("پرداخت: نقدی 💵");
+                              ? QStringLiteral("پرداخت: کیف پول")
+                              : QStringLiteral("پرداخت: نقدی");
     if (discount > 0)
-        paymentText += QStringLiteral(" — 🎟 تخفیف (%1): %2 تومان")
+        paymentText += QStringLiteral(" — تخفیف (%1): %2 تومان")
                            .arg(couponCode)
                            .arg(QString::number(discount, 'f', 0));
     paymentLabel->setText(paymentText);

@@ -112,12 +112,12 @@ void Client::setupActions()
 
     // Light/dark switch lives in the toolbar next to profile & cart.
     m_themeAction = ui->toolBar->addAction(
-        ThemeManager::isDark() ? QStringLiteral("☀️ تم روشن") : QStringLiteral("🌙 تم تاریک"));
+        ThemeManager::isDark() ? QStringLiteral("تم روشن") : QStringLiteral("تم تاریک"));
     connect(m_themeAction, &QAction::triggered, this, [this]() {
         ThemeManager::toggle();
         m_themeAction->setText(ThemeManager::isDark()
-                                   ? QStringLiteral("☀️ تم روشن")
-                                   : QStringLiteral("🌙 تم تاریک"));
+                                   ? QStringLiteral("تم روشن")
+                                   : QStringLiteral("تم تاریک"));
     });
 }
 
@@ -301,7 +301,7 @@ void Client::onShowCheckoutDialog()
     m_cartPopup->updateContent();
 
     statusBar()->showMessage(
-        QStringLiteral("سفارش شما با شماره %1 ثبت شد ✅").arg(newOrderId), 6000);
+        QStringLiteral("سفارش شما با شماره %1 ثبت شد").arg(newOrderId), 6000);
     emit historyChanged();
 
     // Open the live tracker so the customer immediately sees the pipeline.
@@ -322,11 +322,11 @@ void Client::onNetworkStatusChanged()
         // v2.8: pinned link state - and the TLS badge when the socket is
         // actually encrypted, so the demo screenshots prove it.
         m_connLabel->setText(net.isUsingTls()
-                                 ? QStringLiteral("متصل به سرور 🟢 🔒TLS")
-                                 : QStringLiteral("متصل به سرور 🟢"));
+                                 ? QStringLiteral("متصل به سرور (TLS)")
+                                 : QStringLiteral("متصل به سرور"));
         statusBar()->showMessage(QStringLiteral("اتصال به سرور برقرار شد."), 3000);
     } else {
-        m_connLabel->setText(QStringLiteral("آفلاین ⚫"));
+        m_connLabel->setText(QStringLiteral("آفلاین"));
         statusBar()->showMessage(
             QStringLiteral("حالت آفلاین — سفارش‌ها به‌صورت محلی ثبت می‌شوند"), 6000);
     }
@@ -340,7 +340,7 @@ void Client::onServerVersionReceived(const QString &version)
 void Client::onOutdatedClient(const QString &serverVersion)
 {
     statusBar()->showMessage(
-        QStringLiteral("⚠️ سرور نسخه %1 را اجرا می‌کند؛ این کلاینت قدیمی‌تر است — لطفاً به‌روزرسانی کنید.")
+        QStringLiteral("هشدار: سرور نسخه %1 را اجرا می‌کند؛ این کلاینت قدیمی‌تر است — لطفاً به‌روزرسانی کنید.")
             .arg(serverVersion), 12000);
 }
 
@@ -371,7 +371,7 @@ void Client::onOrderStatusUpdated(const QJsonObject &orderData)
     }
 
     statusBar()->showMessage(
-        QStringLiteral("🚦 وضعیت سفارش #%1: %2")
+        QStringLiteral("وضعیت سفارش #%1: %2")
             .arg(orderId)
             .arg(OrderStatus::toPersian(newStatus)), 8000);
 }
