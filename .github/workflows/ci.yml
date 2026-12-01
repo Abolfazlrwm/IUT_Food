@@ -240,3 +240,52 @@ jobs:
             docs/screenshots/*.webp
             docs/images/demo.gif
           if-no-files-found: error
+
+  # Fresh throughput/latency numbers, measured on the same runner shape
+  # every time so runs stay comparable.  Manual (workflow_dispatch) only:
+  # a benchmark on every push would just add noise.  The JSON lands in
+  # artifacts; publishing a new baseline into docs/ remains a deliberate,
+  # reviewable commit - numbers are never quietly swapped into the README.
+  benchmark:
+    name: Data-layer benchmark (on demand)
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Qt 6.8
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8"
+          modules: qtcharts qtimageformats
+          cache: true
+
+      - name: Configure and build the server
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --target iut-food-server -j"$(nproc)"
+
+      - name: Start the server on a scratch database
+        run: |
+          ./build/iut-food-server --port 1234 --db bench_server.db &
+          echo $! > server.pid
+          sleep 3
+
+      - name: Run the harness (50 clients x 20 requests)
+        run: |
+          VERSION=$(grep -oP '(?<=IUT_FOOD_VERSION ")[^"]+' src/common/version.h)
+          echo "benchmarking v$VERSION"
+          python3 scripts/benchmark.py --clients 50 --per-client 20 --label "v$VERSION" \
+            --out benchmark-results.json
+          cat benchmark-results.json
+
+      - name: Stop the server
+        run: kill "$(cat server.pid)" 2>/dev/null || true
+
+      - name: Upload the raw benchmark record
+        uses: actions/upload-artifact@v7
+        with:
+          name: benchmark-results
+          path: benchmark-results.json
+          if-no-files-found: error
