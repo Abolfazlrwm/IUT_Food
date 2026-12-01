@@ -3,6 +3,7 @@
 
 #include "databasehandler.h"
 #include "checkoutdialog.h"
+#include "mealplan.h"
 #include "menudialog.h"
 #include "networkmanager.h"
 #include "orderstatus.h"
@@ -21,6 +22,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSet>
 #include <QShortcut>
 #include <QStatusBar>
 #include <QToolButton>
@@ -232,6 +234,30 @@ void Client::onShowCheckoutDialog()
             return;
         }
         orderData[QLatin1String("scheduled_for")] = reservation.normalized;
+
+        // v2.12: a scheduled pickup is a reservation against the
+        // restaurant's weekly plan - a dish the kitchen does not serve
+        // that day is refused, the same rule the server enforces.
+        const int restaurantId = orderData.value(QLatin1String("restaurant_id")).toInt();
+        if (m_dbHandler->hasMealPlan(restaurantId)) {
+            const QDate planDay =
+                QDateTime::fromString(reservation.normalized, Qt::ISODate).date();
+            const QSet<int> served =
+                m_dbHandler->planFoodIds(restaurantId, MealPlan::weekdayOf(planDay));
+            QStringList missing;
+            for (auto it = cart->getItems().cbegin(); it != cart->getItems().cend(); ++it) {
+                if (!served.contains(it.key()))
+                    missing << it.value().foodData.value(QLatin1String("name")).toString();
+            }
+            if (!missing.isEmpty()) {
+                QMessageBox::warning(this, QStringLiteral("رزرو سفارش"),
+                    QStringLiteral("برنامه هفتگی این رستوران برای روز %1 این غذاها را ندارد: %2.\n"
+                                   "روز دیگری را انتخاب کنید یا غذای دیگری به سبد بگذارید.")
+                        .arg(MealPlan::dayName(MealPlan::weekdayOf(planDay)),
+                             missing.join(QStringLiteral("، "))));
+                return;
+            }
+        }
     }
 
     const int newOrderId = m_dbHandler->createNewOrder(orderData);

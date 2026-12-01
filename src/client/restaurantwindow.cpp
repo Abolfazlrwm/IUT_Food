@@ -1,4 +1,5 @@
 #include "restaurantwindow.h"
+#include "mealplandialog.h"
 #include "networkmanager.h"
 #include "orderstatus.h"
 #include "restaurant.h"
@@ -93,6 +94,12 @@ void RestaurantWindow::setupUi()
     foodForm->addRow(m_editFoodButton);
     foodForm->addRow(m_deleteFoodButton);
 
+    // v2.12: the weekly plan lives with the menu - it decides which
+    // dishes a day is serving and what reservations can aim at.
+    m_mealPlanButton = new QPushButton(QStringLiteral("برنامه هفتگی منو"));
+    m_mealPlanButton->setToolTip(QStringLiteral("غذاهای هر روز هفته را اعلام کنید"));
+    foodForm->addRow(m_mealPlanButton);
+
     m_menuTable = new QTableWidget(0, 4);
     m_menuTable->setHorizontalHeaderLabels({QStringLiteral("#"), QStringLiteral("نام"),
                                             QStringLiteral("قیمت"), QStringLiteral("توضیحات")});
@@ -178,6 +185,10 @@ void RestaurantWindow::setupConnections()
     connect(m_addFoodButton, &QPushButton::clicked, this, &RestaurantWindow::on_addFoodButton_clicked);
     connect(m_editFoodButton, &QPushButton::clicked, this, &RestaurantWindow::on_editFoodButton_clicked);
     connect(m_deleteFoodButton, &QPushButton::clicked, this, &RestaurantWindow::on_deleteFoodButton_clicked);
+    connect(m_mealPlanButton, &QPushButton::clicked, this, [this]() {
+        MealPlanDialog dialog(m_restaurant->getId(), this);
+        dialog.exec();
+    });
     connect(m_confirmOrderButton, &QPushButton::clicked, this, &RestaurantWindow::on_confirmOrderButton_clicked);
     connect(m_shipOrderButton, &QPushButton::clicked, this, &RestaurantWindow::on_shipOrderButton_clicked);
 
