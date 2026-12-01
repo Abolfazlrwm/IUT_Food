@@ -20,7 +20,7 @@
    <item>
     <widget class="QLabel" name="summaryTitle">
      <property name="text">
-      <string>📋  خلاصه سفارش شما:</string>
+      <string>خلاصه سفارش شما:</string>
      </property>
     </widget>
    </item>
@@ -39,7 +39,7 @@
      <item>
       <widget class="QPushButton" name="applyCouponButton">
        <property name="text">
-        <string>اعمال 🎟</string>
+        <string>اعمال</string>
        </property>
       </widget>
      </item>
@@ -63,7 +63,7 @@
      <item>
       <widget class="QLabel" name="paymentLabel">
        <property name="text">
-        <string>💳 روش پرداخت:</string>
+        <string>روش پرداخت:</string>
        </property>
       </widget>
      </item>
@@ -77,12 +77,12 @@
        </property>
        <item>
         <property name="text">
-         <string>پرداخت نقدی 💵</string>
+         <string>پرداخت نقدی</string>
         </property>
        </item>
        <item>
         <property name="text">
-         <string>کیف پول 🪙</string>
+         <string>کیف پول</string>
         </property>
        </item>
       </widget>
