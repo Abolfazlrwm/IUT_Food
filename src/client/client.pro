@@ -13,6 +13,7 @@ SOURCES += \
     checkoutdialog.cpp \
     logindialog.cpp \
     mainwindow.cpp \
+    mealplandialog.cpp \
     menudialog.cpp \
     menuitemwidget.cpp \
     networkmanager.cpp \
@@ -37,6 +38,7 @@ HEADERS += \
     checkoutdialog.h \
     logindialog.h \
     mainwindow.h \
+    mealplandialog.h \
     menudialog.h \
     menuitemwidget.h \
     networkmanager.h \
@@ -56,6 +58,7 @@ HEADERS += \
     ../common/demodata.h \
     ../common/datatypes.h \
     ../common/fooditem.h \
+    ../common/mealplan.h \
     ../common/order.h \
     ../common/orderstatus.h \
     ../common/user.h \

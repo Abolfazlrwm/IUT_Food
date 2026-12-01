@@ -50,6 +50,7 @@ private:
     QPushButton *m_addFoodButton = nullptr;
     QPushButton *m_editFoodButton = nullptr;
     QPushButton *m_deleteFoodButton = nullptr;
+    QPushButton *m_mealPlanButton = nullptr;
     QTableWidget *m_menuTable = nullptr;
 
     // orders tab

@@ -38,6 +38,7 @@ private:
     DataBaseHandler *m_dbHandler;
     int m_restaurantId;
     int m_userId;
+    QString m_restaurantName; //!< v2.12: for the weekly-plan viewer title
     class QPushButton *m_favoriteButton = nullptr;
     class QLineEdit *m_searchEdit = nullptr; //!< v2.10: instant in-menu search
 };
