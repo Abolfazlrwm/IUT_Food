@@ -15,9 +15,11 @@
 
 *The UI is Persian, the docs are in English. A short فارسی summary lives at the bottom.*
 
-> A standalone landing page lives at [site/index.html](site/index.html) — open it
-> from a checkout or serve the repository root; every asset it references is in
-> this repository.
+> A standalone landing page lives at [site/index.html](site/index.html), and it
+> is deployed: **[iut-food.vercel.app](https://iut-food.vercel.app)** — the same
+> static files, served with the [`vercel.json`](vercel.json) at the root of this
+> repository (rewrite `/` to the page, cache the typeface, no tracking, no
+> third-party assets). Every asset it references is in this repository.
 
 </div>
 
