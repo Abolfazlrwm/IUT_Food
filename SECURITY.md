@@ -2,12 +2,11 @@
 
 ## Supported versions
 
-| Version | Supported |
+| Version | Support |
 |---|---|
-| 2.6.x   | ✅ |
-| 2.5.x   | ✅ |
-| 2.4.x   | ⚠️ security fixes only |
-| ≤ 2.3.x | ❌ upgrade — the pre-2.4 wire protocol is fine, but releases before 2.4 lack the tuned/audited data layer and releases before 2.2 have **no session authentication at all** |
+| 2.13.x, 2.12.x | current — fixes and security patches |
+| 2.11.x | security fixes only |
+| ≤ 2.10.x | unsupported — upgrade; the pre-2.4 wire protocol is fine, but releases before 2.4 lack the tuned/audited data layer and releases before 2.2 have **no session authentication at all** |
 
 ## Security posture (what actually ships)
 
@@ -48,6 +47,12 @@ for the verification:
   validated announcement round-trip (`notify_order_placed`).
 - Admin endpoints return unbounded lists (no pagination) — fine for a
   campus, not for ten-thousand-row tables.
+- The repository carries a self-signed **localhost certificate
+  fixture** under `tests/certs/` (cert + key).  It exists so the TLS
+  test suite and the CI smoke-over-TLS leg are reproducible without
+  generating anything; it protects loopback test traffic only and is
+  not a secret.  For any real run, mint fresh demo certificates with
+  `sh scripts/generate_certs.sh`.
 
 ## Reporting a vulnerability
 

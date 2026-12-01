@@ -54,6 +54,12 @@ on a USB stick:
 - the same sources build native artifacts for **four platforms**
   (Windows zip, Linux tarball + deb, macOS dmg, Android APK) with
   checksums, icons and a bilingual START-HERE in every archive
+- chat and order events travel in **per-order private rooms** (v2.13)
+  - the server routes a status change or a chat line to exactly the two
+    sessions involved — the order's buyer and its kitchen — and refuses
+    everyone else with `forbidden`, admins included; in a
+    multi-restaurant deployment one cafeteria's traffic never reaches
+    another, which none of the shared-lobby systems above can say
 - Docker image, smoke-test suite, 17 unit-test suites, CI on every
   push, and a citable repo (`CITATION.cff`)
 

@@ -3,6 +3,51 @@
 All notable changes to IUT-Food are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly loosely).
 
+## [Unreleased]
+
+The engineering-pass entry: truth fixes, a format gate, and an honest
+landing page.  No wire-protocol change, no database-schema change —
+everything here is UI text, documentation, CI and tooling.
+
+### Changed
+- **UI strings no longer use emoji as icons** — status dots, food
+  pictographs, arrows and stars came from platform-dependent fallback
+  fonts (they painted differently per OS and the bundled Vazirmatn
+  never carried them).  Labels are plain Persian text now; the live
+  tracker's step circles show Persian numerals, the TLS state reads
+  `متصل به سرور (TLS)`.  No behavior change — same signals, same
+  objectNames.
+- **clang-format baseline applied and gated** — one mechanical pass
+  over every C++ source (whitespace-only; token streams verified
+  identical), with two deliberate config restrictions for this codebase:
+  `BreakStringLiterals: false` (the formatter's width estimation is
+  non-idempotent on RTL literals) and `SortIncludes: Never` (include
+  order is a reviewable semantic).  CI now runs the pinned formatter
+  with `--dry-run -Werror` as a gate.
+- Source files dropped a stray executable bit (755 → 644).
+
+### Added
+- **A landing page** (`site/index.html`) — self-contained, in the
+  repository's own design tokens, links only things that exist in the
+  repo, and deliberately contains no user counts, testimonials, logos
+  or a fake live-demo button.
+- **CI jobs that regenerate the evidence**: a `screenshots` job that
+  rebuilds the docs gallery offscreen from the real windows and uploads
+  it as an artifact (a human reviews and commits it), and a
+  `benchmark` job that measures the data layer on demand and uploads
+  the raw JSON record — both `workflow_dispatch` only, both
+  artifacts-only so CI never quietly rewrites docs.
+
+### Fixed
+- `SECURITY.md`'s supported-versions table was stuck at 2.6.x — now
+  reflects 2.13.x/2.12.x as current, 2.11.x security-only, and states
+  the `tests/certs/` fixture's purpose so it is not mistaken for a
+  leaked secret.
+- `docs/DEMO.md` still toured the v2.11-era app: it now covers the
+  per-order chat room and the weekly meal plan, quotes the current UI
+  strings, and its metrics example names a version that exists.
+- `CONTRIBUTING.md` said "50+" smoke checks; the suite runs 81.
+
 ## [2.13.0] — 2026-12-02
 
 The "mind your own business" release: per-order chat rooms and targeted
