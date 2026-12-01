@@ -9,6 +9,8 @@
 #include <QSqlError>
 #include <QCoreApplication>
 
+#include <algorithm>
+
 namespace {
 
 //! "همه" / "All" / empty mean "no filtering".
@@ -165,12 +167,25 @@ bool DataBaseHandler::createTables()
         " PRIMARY KEY(user_id, restaurant_id),"
         " FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)",
 
+        // ---- schema v5 (v2.12): the weekly meal plan ------------------------
+        // One row per (restaurant, weekday, dish); Friday rows are simply
+        // absent when a kitchen does not serve that day.
+        "CREATE TABLE IF NOT EXISTS meal_plans ("
+        " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " restaurant_id INTEGER NOT NULL,"
+        " food_id INTEGER NOT NULL,"
+        " weekday INTEGER NOT NULL CHECK(weekday BETWEEN 0 AND 6),"
+        " UNIQUE(restaurant_id, weekday, food_id),"
+        " FOREIGN KEY(restaurant_id) REFERENCES users(id) ON DELETE CASCADE,"
+        " FOREIGN KEY(food_id) REFERENCES foods(id) ON DELETE CASCADE)",
+
         // Hot lookup paths used by every screen.
         "CREATE INDEX IF NOT EXISTS idx_orders_restaurant ON orders(restaurant_id)",
         "CREATE INDEX IF NOT EXISTS idx_orders_customer   ON orders(customer_id)",
         "CREATE INDEX IF NOT EXISTS idx_foods_restaurant  ON foods(restaurant_id)",
         "CREATE INDEX IF NOT EXISTS idx_reviews_restaurant ON reviews(restaurant_id)",
         "CREATE INDEX IF NOT EXISTS idx_wallet_user ON wallet_transactions(user_id)",
+        "CREATE INDEX IF NOT EXISTS idx_mealplan_restaurant ON meal_plans(restaurant_id)",
     };
 
     for (const QString &statement : statements) {
@@ -1019,6 +1034,98 @@ CouponResult DataBaseHandler::validateCoupon(const QString &code, double orderTo
     result.discount = qMin(result.discount, orderTotal);
     result.message = QStringLiteral("کد تخفیف اعمال شد 🎉");
     return result;
+}
+
+// ===========================================================================
+// Weekly meal plan (schema v5)
+// ===========================================================================
+
+bool DataBaseHandler::replaceMealPlan(int restaurantId, const QHash<int, QList<int>> &plan)
+{
+    if (restaurantId <= 0)
+        return false;
+
+    // Drop the ids nobody serves any more before comparing anything.
+    for (auto it = plan.begin(); it != plan.end(); ++it) {
+        if (it.key() < 0 || it.key() > 6)
+            return false;
+        QList<int> foods = it.value();
+        std::sort(foods.begin(), foods.end());
+        if (std::adjacent_find(foods.begin(), foods.end()) != foods.end())
+            return false; // the same dish twice on one day
+    }
+
+    if (!m_db.transaction())
+        return false;
+
+    QSqlQuery clear(m_db);
+    clear.prepare(QStringLiteral("DELETE FROM meal_plans WHERE restaurant_id = :r"));
+    clear.bindValue(QStringLiteral(":r"), restaurantId);
+    if (!clear.exec()) {
+        qWarning() << "replaceMealPlan clear failed:" << clear.lastError().text();
+        m_db.rollback();
+        return false;
+    }
+
+    QSqlQuery insert(m_db);
+    insert.prepare(QStringLiteral(
+        "INSERT INTO meal_plans (restaurant_id, food_id, weekday) "
+        "VALUES (:r, :f, :d)"));
+    for (auto it = plan.constBegin(); it != plan.constEnd(); ++it) {
+        for (const int foodId : it.value()) {
+            insert.bindValue(QStringLiteral(":r"), restaurantId);
+            insert.bindValue(QStringLiteral(":f"), foodId);
+            insert.bindValue(QStringLiteral(":d"), it.key());
+            if (!insert.exec()) {
+                qWarning() << "replaceMealPlan insert failed:" << insert.lastError().text();
+                m_db.rollback();
+                return false;
+            }
+        }
+    }
+
+    if (!m_db.commit()) {
+        m_db.rollback();
+        return false;
+    }
+    return true;
+}
+
+QSqlQuery DataBaseHandler::getMealPlan(int restaurantId)
+{
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral(
+        "SELECT mp.weekday, mp.food_id, f.name, f.price "
+        "FROM meal_plans mp JOIN foods f ON f.id = mp.food_id "
+        "WHERE mp.restaurant_id = :r "
+        "ORDER BY mp.weekday, f.name COLLATE NOCASE"));
+    q.bindValue(QStringLiteral(":r"), restaurantId);
+    q.exec();
+    return q;
+}
+
+bool DataBaseHandler::hasMealPlan(int restaurantId)
+{
+    QSqlQuery &q = statement(QStringLiteral(
+        "SELECT 1 FROM meal_plans WHERE restaurant_id = :r LIMIT 1"));
+    q.bindValue(QStringLiteral(":r"), restaurantId);
+    return q.exec() && q.next();
+}
+
+QSet<int> DataBaseHandler::planFoodIds(int restaurantId, int weekday)
+{
+    QSet<int> ids;
+    if (weekday < 0 || weekday > 6)
+        return ids;
+    QSqlQuery &q = statement(QStringLiteral(
+        "SELECT food_id FROM meal_plans WHERE restaurant_id = :r AND weekday = :d"));
+    q.bindValue(QStringLiteral(":r"), restaurantId);
+    q.bindValue(QStringLiteral(":d"), weekday);
+    if (q.exec()) {
+        while (q.next())
+            ids.insert(q.value(0).toInt());
+    }
+    return ids;
 }
 
 // ===========================================================================

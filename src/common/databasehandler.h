@@ -7,6 +7,7 @@
 #include <QJsonObject>
 #include <QMap>
 #include <QHash>
+#include <QSet>
 
 #include "datatypes.h"
 #include "fooditem.h"
@@ -37,6 +38,8 @@ struct CouponResult
  *   wallet_transactions - every wallet top-up and payment (audit trail)
  *   coupons      - discount codes managed by the admin
  *   favorites    - per-user bookmarked restaurants
+ *   meal_plans   - the weekly plan (schema v5): which dish a kitchen
+ *                  serves on which weekday (0=شنبه .. 6=جمعه)
  */
 class DataBaseHandler
 {
@@ -121,6 +124,17 @@ public:
     int findCouponId(const QString &code);
     QSqlQuery getAllCoupons();
     CouponResult validateCoupon(const QString &code, double orderTotal);
+
+    // ----- weekly meal plan (schema v5) -------------------------------------
+    //! Replaces the whole plan of one restaurant in a single transaction;
+    //! an empty map clears it.
+    bool replaceMealPlan(int restaurantId, const QHash<int, QList<int>> &plan);
+    //! Rows joined with foods (weekday, id, name, price), ordered by day.
+    QSqlQuery getMealPlan(int restaurantId);
+    //! False when the restaurant never published a plan at all.
+    bool hasMealPlan(int restaurantId);
+    //! The dish ids one weekday is serving; empty for an unpublished day.
+    QSet<int> planFoodIds(int restaurantId, int weekday);
 
     // ----- favorites --------------------------------------------------------
     bool isFavorite(int userId, int restaurantId);

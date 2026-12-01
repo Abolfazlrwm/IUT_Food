@@ -138,5 +138,25 @@ void seedDemoData(DataBaseHandler &db)
     if (kebabId > 0)
         db.setFavorite(customerId, kebabId, true);
 
+    // ---- weekly meal plans (schema v5 demo content) ----------------------
+    // Two kitchens publish their week (0=شنبه .. 6=جمعه; both closed on
+    // Friday like the real dining halls), one never gets around to it -
+    // so the reservation flow has an on-plan kitchen, an off-plan dish
+    // to refuse, and a restaurant that serves whatever its menu lists.
+    if (kebabId > 0) {
+        const QHash<int, QList<int>> kebabWeek = {
+            {0, {1, 2, 4}}, {1, {3}},      {2, {1, 2}},
+            {3, {1, 3, 4}}, {4, {2, 4}},   {5, {3}},
+        };
+        db.replaceMealPlan(kebabId, kebabWeek);
+    }
+    if (pizzaId > 0) {
+        const QHash<int, QList<int>> pizzaWeek = {
+            {0, {5, 7, 8}}, {1, {6, 8}},   {2, {5, 6}},
+            {3, {7, 8}},    {4, {5, 8}},   {5, {6, 7}},
+        };
+        db.replaceMealPlan(pizzaId, pizzaWeek);
+    }
+
     qDebug() << "Demo data seeded.";
 }
