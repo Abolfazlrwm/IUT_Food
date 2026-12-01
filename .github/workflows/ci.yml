@@ -188,3 +188,55 @@ jobs:
           FILES=$(git ls-files 'src/*.cpp' 'src/*.h' 'tests/*.cpp')
           echo "checking $(echo "$FILES" | wc -l) files"
           clang-format --dry-run -Werror $FILES
+
+  # Regenerates the docs screenshot gallery from the real application,
+  # offscreen, against a real server instance.  Manual: keep push CI
+  # fast.  Artifacts only - a human reviews and commits the new frames,
+  # the workflow never rewrites the repository itself.
+  screenshots:
+    name: Screenshot gallery (offscreen, on demand)
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Qt 6.8
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8"
+          modules: qtcharts qtimageformats
+          cache: true
+
+      - name: Install Pillow (webp + gif stitching)
+        run: python3 -m pip install --quiet pillow
+
+      - name: Configure and build (client, server, driver)
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release -j"$(nproc)"
+          cmake --build build --target iut-screenshot-driver
+
+      - name: Start the demo server
+        run: |
+          ./build/iut-food-server --port 1234 --db shots_server.db &
+          echo $! > server.pid
+          sleep 3
+
+      - name: Capture the windows offscreen
+        run: QT_QPA_PLATFORM=offscreen ./build/iut-screenshot-driver shots
+
+      - name: Convert PNG frames to the WebP gallery and stitch the demo gif
+        run: |
+          python3 scripts/convert_screenshots.py shots docs/screenshots
+          python3 scripts/make_demo_gif.py
+          ls docs/screenshots
+
+      - name: Upload the regenerated gallery
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshot-gallery
+          path: |
+            docs/screenshots/*.webp
+            docs/images/demo.gif
+          if-no-files-found: error
