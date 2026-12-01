@@ -170,3 +170,21 @@ jobs:
           done
           [ "$STATUS" = "healthy" ] || { docker logs iut-hc >&2; exit 1; }
           docker rm -f iut-hc > /dev/null
+
+  format:
+    name: clang-format baseline
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Pinned: formatting output differs between clang-format versions,
+      # so the gate and the local baseline must run the same binary.
+      - name: Install clang-format (pinned)
+        run: python3 -m pip install --quiet clang-format==23.1.5
+
+      - name: Check every C++ source against the baseline
+        run: |
+          FILES=$(git ls-files 'src/*.cpp' 'src/*.h' 'tests/*.cpp')
+          echo "checking $(echo "$FILES" | wc -l) files"
+          clang-format --dry-run -Werror $FILES
