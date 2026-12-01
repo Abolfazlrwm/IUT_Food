@@ -15,9 +15,8 @@ MenuItemWidget::MenuItemWidget(const QJsonObject &foodData, QWidget *parent)
         QStringLiteral("%1 تومان").arg(foodData.value(QLatin1String("price")).toDouble()));
     ui->priceLabel->setStyleSheet(QStringLiteral("color: #0078d7; font-weight: bold;"));
 
-    connect(ui->addButton, &QPushButton::clicked, this, [this]() {
-        emit addToCartRequested(m_foodData, ui->quantitySpinBox->value());
-    });
+    connect(ui->addButton, &QPushButton::clicked, this,
+            [this]() { emit addToCartRequested(m_foodData, ui->quantitySpinBox->value()); });
 }
 
 MenuItemWidget::~MenuItemWidget()

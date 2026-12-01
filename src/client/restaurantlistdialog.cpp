@@ -15,8 +15,8 @@
 RestaurantListDialog::RestaurantListDialog(const QString &name, const QString &type,
                                            const QString &location, DataBaseHandler *dbHandler,
                                            int userId, QWidget *parent)
-    : QDialog(parent), ui(new Ui::RestaurantListDialog), m_dbHandler(dbHandler),
-      m_nameFilter(name), m_typeFilter(type), m_locationFilter(location), m_userId(userId)
+    : QDialog(parent), ui(new Ui::RestaurantListDialog), m_dbHandler(dbHandler), m_nameFilter(name),
+      m_typeFilter(type), m_locationFilter(location), m_userId(userId)
 {
     ui->setupUi(this);
     if (auto *closeButton = ui->buttonBox->button(QDialogButtonBox::Close))
@@ -46,11 +46,10 @@ RestaurantListDialog::RestaurantListDialog(const QString &name, const QString &t
     ui->restaurantListView->setModel(m_model);
     ui->restaurantListView->setItemDelegate(new RestaurantDelegate(this));
     ui->restaurantListView->setSelectionMode(QAbstractItemView::SingleSelection);
-    connect(m_searchEdit, &QLineEdit::textChanged,
-            m_model, &RestaurantModel::setNameFilter);
+    connect(m_searchEdit, &QLineEdit::textChanged, m_model, &RestaurantModel::setNameFilter);
 
-    connect(ui->restaurantListView, &QListView::clicked,
-            this, &RestaurantListDialog::onRestaurantItemClicked);
+    connect(ui->restaurantListView, &QListView::clicked, this,
+            &RestaurantListDialog::onRestaurantItemClicked);
 
     // Fill the view immediately from the local database...
     populateModelFromDb();
@@ -58,8 +57,8 @@ RestaurantListDialog::RestaurantListDialog(const QString &name, const QString &t
     // ...then ask the server for the latest list and refresh once the
     // answer arrives.  (The old build sent the request twice, connected
     // the response slot twice and processed every answer twice.)
-    connect(&NetworkManager::instance(), &NetworkManager::restaurantsReceived,
-            this, &RestaurantListDialog::onRestaurantsReceived);
+    connect(&NetworkManager::instance(), &NetworkManager::restaurantsReceived, this,
+            &RestaurantListDialog::onRestaurantsReceived);
     if (NetworkManager::instance().isConnected()) {
         QJsonObject request;
         request[QLatin1String("command")] = QLatin1String("get_restaurants");
@@ -96,14 +95,14 @@ void RestaurantListDialog::populateModelFromDb()
     if (m_favOnlyCheck && m_favOnlyCheck->isChecked())
         onlyIds = m_dbHandler->getFavoriteRestaurantIds(m_userId);
 
-    QSqlQuery query = m_dbHandler->getAllRestaurants(m_typeFilter, m_locationFilter,
-                                                     m_nameFilter, onlyIds);
+    QSqlQuery query =
+        m_dbHandler->getAllRestaurants(m_typeFilter, m_locationFilter, m_nameFilter, onlyIds);
     m_model->populateData(query);
 
     // Server-served restaurants arrive through the cache table; rows that
     // also exist locally are already visible, so only append new ones.
-    QSqlQuery cached = m_dbHandler->getCachedRestaurants(m_typeFilter, m_locationFilter,
-                                                         m_nameFilter, onlyIds);
+    QSqlQuery cached =
+        m_dbHandler->getCachedRestaurants(m_typeFilter, m_locationFilter, m_nameFilter, onlyIds);
     m_model->appendUnique(cached);
 }
 
@@ -114,6 +113,7 @@ void RestaurantListDialog::onRestaurantItemClicked(const QModelIndex &index)
         return;
 
     MenuDialog menuDialog(restaurant.id, restaurant.name, m_dbHandler, m_userId, this);
-    connect(&menuDialog, &MenuDialog::itemAddedToCart, this, &RestaurantListDialog::itemAddedToCart);
+    connect(&menuDialog, &MenuDialog::itemAddedToCart, this,
+            &RestaurantListDialog::itemAddedToCart);
     menuDialog.exec();
 }

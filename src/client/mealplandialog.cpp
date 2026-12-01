@@ -23,8 +23,8 @@ MealPlanDialog *MealPlanDialog::viewer(int restaurantId, const QString &restaura
     return new MealPlanDialog(restaurantId, false, restaurantName, parent);
 }
 
-MealPlanDialog::MealPlanDialog(int restaurantId, bool editable,
-                               const QString &restaurantName, QWidget *parent)
+MealPlanDialog::MealPlanDialog(int restaurantId, bool editable, const QString &restaurantName,
+                               QWidget *parent)
     : QDialog(parent), m_restaurantId(restaurantId), m_editable(editable)
 {
     setLayoutDirection(Qt::RightToLeft);
@@ -32,24 +32,25 @@ MealPlanDialog::MealPlanDialog(int restaurantId, bool editable,
 
     auto *layout = new QVBoxLayout(this);
 
-    const QString title = m_editable
-        ? QStringLiteral("برنامه هفتگی منو")
-        : QStringLiteral("برنامه هفتگی %1").arg(restaurantName);
+    const QString title = m_editable ? QStringLiteral("برنامه هفتگی منو")
+                                     : QStringLiteral("برنامه هفتگی %1").arg(restaurantName);
     auto *caption = new QLabel(title, this);
     caption->setStyleSheet(QStringLiteral("font-weight: bold; font-size: 15px;"));
     layout->addWidget(caption);
 
     if (m_editable) {
         auto *hint = new QLabel(
-            QStringLiteral("برای هر روز، غذاها را تیک بزنید. غذایی که تیک نخورده باشد "
-                           "آن روز پخته نمی‌شود و رزرو برای آن روز پذیرفته نمی‌شود."),
+            QStringLiteral(
+                "برای هر روز، غذاها را تیک بزنید. غذایی که تیک نخورده باشد "
+                "آن روز پخته نمی‌شود و رزرو برای آن روز پذیرفته نمی‌شود."),
             this);
         hint->setWordWrap(true);
         layout->addWidget(hint);
     } else {
         auto *hint = new QLabel(
-            QStringLiteral("این رستوران غذاهای هر روز هفته را این‌جا اعلام می‌کند؛ "
-                           "رزرو سفارش فقط برای روزهایی که غذا دارند پذیرفته می‌شود."),
+            QStringLiteral(
+                "این رستوران غذاهای هر روز هفته را این‌جا اعلام می‌کند؛ "
+                "رزرو سفارش فقط برای روزهایی که غذا دارند پذیرفته می‌شود."),
             this);
         hint->setWordWrap(true);
         layout->addWidget(hint);
@@ -89,8 +90,7 @@ MealPlanDialog::MealPlanDialog(int restaurantId, bool editable,
 
 void MealPlanDialog::buildGrid()
 {
-    const QVector<FoodItem> menu =
-        DataBaseHandler::instance().getMenuForRestaurant(m_restaurantId);
+    const QVector<FoodItem> menu = DataBaseHandler::instance().getMenuForRestaurant(m_restaurantId);
     for (const FoodItem &food : menu) {
         const int row = m_grid->rowCount();
         m_grid->insertRow(row);
@@ -100,8 +100,7 @@ void MealPlanDialog::buildGrid()
         for (int day = 0; day < 7; ++day) {
             auto *cell = new QTableWidgetItem();
             if (m_editable) {
-                cell->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable
-                               | Qt::ItemIsUserCheckable);
+                cell->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
                 cell->setCheckState(Qt::Unchecked);
             } else {
                 // Read-only mode renders the tick as text: a checkbox
@@ -148,8 +147,7 @@ void MealPlanDialog::onSave()
     for (int row = 0; row < m_grid->rowCount(); ++row) {
         const int foodId = m_grid->item(row, 0)->data(Qt::UserRole).toInt();
         for (int day = 0; day < 7; ++day) {
-            if (auto *cell = m_grid->item(row, day + 1);
-                cell && cell->checkState() == Qt::Checked)
+            if (auto *cell = m_grid->item(row, day + 1); cell && cell->checkState() == Qt::Checked)
                 plan[day].append(foodId);
         }
     }

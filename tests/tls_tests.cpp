@@ -38,8 +38,14 @@ class TlsTests : public QObject
     Server *m_server = nullptr;
     quint16 m_port = 0;
 
-    static QString certPath() { return QStringLiteral(IUT_TEST_CERT_DIR) + QStringLiteral("/test_cert.pem"); }
-    static QString keyPath()  { return QStringLiteral(IUT_TEST_CERT_DIR) + QStringLiteral("/test_key.pem"); }
+    static QString certPath()
+    {
+        return QStringLiteral(IUT_TEST_CERT_DIR) + QStringLiteral("/test_cert.pem");
+    }
+    static QString keyPath()
+    {
+        return QStringLiteral(IUT_TEST_CERT_DIR) + QStringLiteral("/test_key.pem");
+    }
 
     //! Connects a QSslSocket to the test server and waits for the
     //! handshake.  The caller owns the socket (parented to the suite).
@@ -51,20 +57,18 @@ class TlsTests : public QObject
         // time: with Qt 6.8 a pre-connect ignoreSslErrors() alone does
         // not stop the handshake from aborting.
         QObject::connect(sock, &QSslSocket::sslErrors, sock,
-                         [sock](const QList<QSslError> &) {
-            sock->ignoreSslErrors();
-        });
+                         [sock](const QList<QSslError> &) { sock->ignoreSslErrors(); });
         sock->connectToHostEncrypted(QHostAddress(QHostAddress::LocalHost).toString(), m_port);
 
         QElapsedTimer timer;
         timer.start();
-        while (!sock->isEncrypted() && sock->error() == QAbstractSocket::UnknownSocketError
-               && timer.elapsed() < 5000)
+        while (!sock->isEncrypted() && sock->error() == QAbstractSocket::UnknownSocketError &&
+               timer.elapsed() < 5000)
             QTest::qWait(25);
         if (!sock->isEncrypted()) {
-            QTest::qFail(qPrintable(QStringLiteral("TLS handshake failed: %1")
-                                        .arg(sock->errorString())),
-                         __FILE__, __LINE__);
+            QTest::qFail(
+                qPrintable(QStringLiteral("TLS handshake failed: %1").arg(sock->errorString())),
+                __FILE__, __LINE__);
             return nullptr;
         }
         return sock;
@@ -84,10 +88,9 @@ class TlsTests : public QObject
         const QString wantCommand = request.value(QLatin1String("command")).toString();
         while (timer.elapsed() < 5000) {
             while (sock->canReadLine()) {
-                const QJsonObject obj =
-                    QJsonDocument::fromJson(sock->readLine()).object();
-                if (obj.value(QLatin1String("type")).toString() == QLatin1String("response")
-                    && obj.value(QLatin1String("command")).toString() == wantCommand)
+                const QJsonObject obj = QJsonDocument::fromJson(sock->readLine()).object();
+                if (obj.value(QLatin1String("type")).toString() == QLatin1String("response") &&
+                    obj.value(QLatin1String("command")).toString() == wantCommand)
                     return obj;
                 if (notifications)
                     notifications->append(obj);
@@ -105,8 +108,7 @@ class TlsTests : public QObject
         timer.start();
         while (timer.elapsed() < ms) {
             while (sock->canReadLine()) {
-                const QJsonObject obj =
-                    QJsonDocument::fromJson(sock->readLine()).object();
+                const QJsonObject obj = QJsonDocument::fromJson(sock->readLine()).object();
                 if (obj.value(QLatin1String("type")).toString() == type)
                     found.append(obj);
             }
@@ -164,23 +166,22 @@ private slots:
         std::unique_ptr<QSslSocket> sock(connectTlsClient());
         QVERIFY(sock);
 
-        const QJsonObject login = roundTrip(sock.get(), {
-            {QStringLiteral("command"), QStringLiteral("login")},
-            {QStringLiteral("username"), QStringLiteral("demo_customer")},
-            {QStringLiteral("password"), QStringLiteral("123456")}});
+        const QJsonObject login =
+            roundTrip(sock.get(), {{QStringLiteral("command"), QStringLiteral("login")},
+                                   {QStringLiteral("username"), QStringLiteral("demo_customer")},
+                                   {QStringLiteral("password"), QStringLiteral("123456")}});
         QVERIFY(login.value(QLatin1String("success")).toBool());
-        QCOMPARE(login.value(QLatin1String("role")).toString(),
-                 QStringLiteral("customer"));
+        QCOMPARE(login.value(QLatin1String("role")).toString(), QStringLiteral("customer"));
         QCOMPARE(login.value(QLatin1String("session_token")).toString().size(), 64);
 
         // Session + wallet round-trip on the same encrypted channel.  The
         // balance reply carries no "success" field - the balance itself
         // is the answer (see PROTOCOL.md §7).
-        const QJsonObject wallet = roundTrip(sock.get(), {
-            {QStringLiteral("command"), QStringLiteral("get_wallet_balance")},
-            {QStringLiteral("user_id"), login.value(QLatin1String("user_id")).toInt()},
-            {QStringLiteral("token"),
-             login.value(QLatin1String("session_token")).toString()}});
+        const QJsonObject wallet = roundTrip(
+            sock.get(),
+            {{QStringLiteral("command"), QStringLiteral("get_wallet_balance")},
+             {QStringLiteral("user_id"), login.value(QLatin1String("user_id")).toInt()},
+             {QStringLiteral("token"), login.value(QLatin1String("session_token")).toString()}});
         QVERIFY(wallet.value(QLatin1String("balance")).toDouble() >= 0);
     }
 
@@ -197,15 +198,13 @@ private slots:
         QByteArray received;
         QElapsedTimer timer;
         timer.start();
-        while (timer.elapsed() < 5000
-               && sock->state() == QAbstractSocket::ConnectedState)
+        while (timer.elapsed() < 5000 && sock->state() == QAbstractSocket::ConnectedState)
             QTest::qWait(25);
         while (sock->canReadLine())
             received += sock->readLine();
 
         const QJsonDocument doc = QJsonDocument::fromJson(received.trimmed());
-        QVERIFY2(!doc.isObject(),
-                 "the TLS server must not answer a plain-text request");
+        QVERIFY2(!doc.isObject(), "the TLS server must not answer a plain-text request");
         QVERIFY2(sock->state() != QAbstractSocket::ConnectedState,
                  "the TLS server should close the failed handshake");
         sock->deleteLater();
@@ -220,37 +219,43 @@ private slots:
         std::unique_ptr<QSslSocket> listener(connectTlsClient());
         QVERIFY(sender && listener);
 
-        const QJsonObject login = roundTrip(sender.get(), {
-            {QStringLiteral("command"), QStringLiteral("login")},
-            {QStringLiteral("username"), QStringLiteral("demo_customer")},
-            {QStringLiteral("password"), QStringLiteral("123456")}});
+        const QJsonObject login =
+            roundTrip(sender.get(), {{QStringLiteral("command"), QStringLiteral("login")},
+                                     {QStringLiteral("username"), QStringLiteral("demo_customer")},
+                                     {QStringLiteral("password"), QStringLiteral("123456")}});
         QVERIFY(login.value(QLatin1String("success")).toBool());
-        const QJsonObject login2 = roundTrip(listener.get(), {
-            {QStringLiteral("command"), QStringLiteral("login")},
-            {QStringLiteral("username"), QStringLiteral("kebab_hafez")},
-            {QStringLiteral("password"), QStringLiteral("123456")}});
+        const QJsonObject login2 =
+            roundTrip(listener.get(), {{QStringLiteral("command"), QStringLiteral("login")},
+                                       {QStringLiteral("username"), QStringLiteral("kebab_hafez")},
+                                       {QStringLiteral("password"), QStringLiteral("123456")}});
         QVERIFY(login2.value(QLatin1String("success")).toBool());
 
         // Like every authenticated command the chat must carry the token
         // that came back from the login above; since v2.13 it also gets
         // a success verdict because the server validates the room first.
-        const QJsonObject sent = roundTrip(sender.get(), {
-            {QStringLiteral("command"), QStringLiteral("send_chat_message")},
-            {QStringLiteral("order_id"), m_orderId},
-            {QStringLiteral("message_text"), QStringLiteral("TLS test message")},
-            {QStringLiteral("token"),
-             login.value(QLatin1String("session_token")).toString()}});
+        const QJsonObject sent = roundTrip(
+            sender.get(),
+            {{QStringLiteral("command"), QStringLiteral("send_chat_message")},
+             {QStringLiteral("order_id"), m_orderId},
+             {QStringLiteral("message_text"), QStringLiteral("TLS test message")},
+             {QStringLiteral("token"), login.value(QLatin1String("session_token")).toString()}});
         QVERIFY2(sent.value(QLatin1String("success")).toBool(),
                  "a party of the order must be able to speak over TLS");
 
         const QList<QJsonObject> pushed =
             waitForType(listener.get(), QStringLiteral("new_chat_message_notification"));
         QVERIFY2(!pushed.isEmpty(), "the order's room must deliver over TLS");
-        QCOMPARE(pushed.first().value(QLatin1String("data")).toObject()
-                     .value(QLatin1String("message_text")).toString(),
+        QCOMPARE(pushed.first()
+                     .value(QLatin1String("data"))
+                     .toObject()
+                     .value(QLatin1String("message_text"))
+                     .toString(),
                  QStringLiteral("TLS test message"));
-        QCOMPARE(pushed.first().value(QLatin1String("data")).toObject()
-                     .value(QLatin1String("sender")).toString(),
+        QCOMPARE(pushed.first()
+                     .value(QLatin1String("data"))
+                     .toObject()
+                     .value(QLatin1String("sender"))
+                     .toString(),
                  QStringLiteral("demo_customer"));
     }
 
@@ -260,14 +265,11 @@ private slots:
         // demo customer buys from kebab_hafez, then speaks in its room.
         auto &db = DataBaseHandler::instance();
         QJsonObject orderData;
-        orderData[QLatin1String("restaurant_id")] =
-            db.getUserId(QStringLiteral("kebab_hafez"));
-        orderData[QLatin1String("customer_id")] =
-            db.getUserId(QStringLiteral("demo_customer"));
+        orderData[QLatin1String("restaurant_id")] = db.getUserId(QStringLiteral("kebab_hafez"));
+        orderData[QLatin1String("customer_id")] = db.getUserId(QStringLiteral("demo_customer"));
         orderData[QLatin1String("total_price")] = 220000.0;
         orderData[QLatin1String("status")] = QStringLiteral("pending");
-        orderData[QLatin1String("created_at")] =
-            QDateTime::currentDateTime().toString(Qt::ISODate);
+        orderData[QLatin1String("created_at")] = QDateTime::currentDateTime().toString(Qt::ISODate);
         m_orderId = db.createNewOrder(orderData);
         QVERIFY(m_orderId > 0);
     }

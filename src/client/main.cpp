@@ -25,8 +25,8 @@ int main(int argc, char *argv[])
 
     // Ship the Vazirmatn typeface so Persian text renders identically on
     // Windows, Linux and macOS instead of falling back to Tahoma.
-    for (const QString &fontFile : { QStringLiteral(":/fonts/Vazirmatn-Regular.ttf"),
-                                     QStringLiteral(":/fonts/Vazirmatn-Bold.ttf") }) {
+    for (const QString &fontFile : {QStringLiteral(":/fonts/Vazirmatn-Regular.ttf"),
+                                    QStringLiteral(":/fonts/Vazirmatn-Bold.ttf")}) {
         if (QFontDatabase::addApplicationFont(fontFile) < 0)
             qWarning() << "Could not load bundled font" << fontFile;
     }
@@ -44,9 +44,10 @@ int main(int argc, char *argv[])
 
     DataBaseHandler &db = DataBaseHandler::instance();
     if (!db.openDataBase(dbPath)) {
-        QMessageBox::critical(nullptr, QStringLiteral("خطای دیتابیس"),
-                              QStringLiteral("برنامه قادر به باز کردن پایگاه داده در مسیر زیر نیست:\n%1")
-                                  .arg(dbPath));
+        QMessageBox::critical(
+            nullptr, QStringLiteral("خطای دیتابیس"),
+            QStringLiteral("برنامه قادر به باز کردن پایگاه داده در مسیر زیر نیست:\n%1")
+                .arg(dbPath));
         return 1;
     }
     db.createTables();

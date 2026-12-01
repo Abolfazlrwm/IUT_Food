@@ -62,7 +62,7 @@ private slots:
     {
         LoginThrottle throttle(2, 60 * 1000);
         throttle.recordResult("ali", false, 0);
-        throttle.recordResult("ali", false, 0);            // locked until 60'000
+        throttle.recordResult("ali", false, 0); // locked until 60'000
         for (qint64 t = 1000; t < 60'000; t += 1000)
             throttle.recordResult("ali", false, t);        // a patient flood
         QVERIFY(!throttle.verdict("ali", 60'000).blocked); // still expires

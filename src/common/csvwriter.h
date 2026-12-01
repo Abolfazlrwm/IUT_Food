@@ -28,10 +28,9 @@ public:
     //! left bare (matching how Excel re-saves such files).
     static QString escapeField(const QString &raw)
     {
-        const bool needsQuoting = raw.contains(QLatin1Char(',')) ||
-                                  raw.contains(QLatin1Char('"')) ||
-                                  raw.contains(QLatin1Char('\n')) ||
-                                  raw.contains(QLatin1Char('\r'));
+        const bool needsQuoting =
+            raw.contains(QLatin1Char(',')) || raw.contains(QLatin1Char('"')) ||
+            raw.contains(QLatin1Char('\n')) || raw.contains(QLatin1Char('\r'));
         if (!needsQuoting)
             return raw;
         QString escaped = raw;
@@ -41,8 +40,7 @@ public:
 
     //! Renders header + rows as one CSV string.  Empty tables still
     //! emit the header line, so the file is never zero bytes of nothing.
-    static QString tableToCsv(const QStringList &headers,
-                              const QList<QStringList> &rows,
+    static QString tableToCsv(const QStringList &headers, const QList<QStringList> &rows,
                               bool bomForExcel = true)
     {
         QList<QStringList> all;

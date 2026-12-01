@@ -55,7 +55,7 @@ private slots:
         const QString token = sm.openSession("demo_customer", "customer", 2, 0);
 
         SessionManager::Session s;
-        QVERIFY(sm.resolve(token, &s, 60 * 1000));       // exactly at the edge
+        QVERIFY(sm.resolve(token, &s, 60 * 1000)); // exactly at the edge
         // That resolve refreshed the window, so it now ends one lifetime
         // later - one ms past THAT boundary the token is dead.
         QVERIFY(!sm.resolve(token, &s, 120 * 1000 + 1));
@@ -105,9 +105,9 @@ private slots:
 
         QCOMPARE(sm.sweep(150 * 1000), 1); // only `drop` (idle since 0)
         SessionManager::Session s;
-        QVERIFY(sm.resolve(keep, &s, 160 * 1000));   // 70 s idle - alive
-        QVERIFY(sm.resolve(fresh, &s, 160 * 1000));  // 70 s idle - alive
-        QVERIFY(!sm.resolve(drop, &s, 160 * 1000));  // swept
+        QVERIFY(sm.resolve(keep, &s, 160 * 1000));  // 70 s idle - alive
+        QVERIFY(sm.resolve(fresh, &s, 160 * 1000)); // 70 s idle - alive
+        QVERIFY(!sm.resolve(drop, &s, 160 * 1000)); // swept
     }
 
     //! activeCount() counts only sessions inside their window.

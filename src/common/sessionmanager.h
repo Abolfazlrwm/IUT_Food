@@ -50,8 +50,7 @@ public:
     }
 
     //! Mints a new token for \p identity and returns it.
-    QString openSession(const QString &username, const QString &role,
-                        int userId, qint64 nowMs)
+    QString openSession(const QString &username, const QString &role, int userId, qint64 nowMs)
     {
         // Keep the store bounded even under a login flood: the oldest
         // entry (by insertion order, QHash iteration is fine here since

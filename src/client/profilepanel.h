@@ -19,14 +19,13 @@ class ProfilePanel : public QWidget
 {
     Q_OBJECT
 public:
-    explicit ProfilePanel(DataBaseHandler *dbHandler, int userId,
-                          const QString &username, QWidget *parent = nullptr);
+    explicit ProfilePanel(DataBaseHandler *dbHandler, int userId, const QString &username,
+                          QWidget *parent = nullptr);
 
     //! v2.13: the Server delivers chat lines only to the order's two
     //! parties, so whatever arrives here belongs to the order that is
     //! open on the detail page (other orders are ignored).
-    void appendIncomingChat(int orderId, const QString &sender,
-                            const QString &message);
+    void appendIncomingChat(int orderId, const QString &sender, const QString &message);
 
 public slots:
     void refreshHistory();

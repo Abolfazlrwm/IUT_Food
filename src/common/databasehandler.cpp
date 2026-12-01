@@ -17,8 +17,8 @@ namespace {
 bool wantsFilter(const QString &value)
 {
     const QString v = value.trimmed();
-    return !v.isEmpty() && v.compare(QStringLiteral("همه"), Qt::CaseInsensitive) != 0
-                        && v.compare(QLatin1String("All"), Qt::CaseInsensitive) != 0;
+    return !v.isEmpty() && v.compare(QStringLiteral("همه"), Qt::CaseInsensitive) != 0 &&
+           v.compare(QLatin1String("All"), Qt::CaseInsensitive) != 0;
 }
 
 } // namespace
@@ -198,18 +198,15 @@ bool DataBaseHandler::createTables()
 
     // Schema v3 migrations: columns added after the first release.  The
     // ALTERs fail harmlessly on a fresh (already v3) database.
-    addColumnIfMissing(QStringLiteral("users"),
-                       QStringLiteral("balance REAL NOT NULL DEFAULT 0"));
+    addColumnIfMissing(QStringLiteral("users"), QStringLiteral("balance REAL NOT NULL DEFAULT 0"));
     addColumnIfMissing(QStringLiteral("orders"),
                        QStringLiteral("discount REAL NOT NULL DEFAULT 0"));
-    addColumnIfMissing(QStringLiteral("orders"),
-                       QStringLiteral("coupon_code TEXT DEFAULT ''"));
+    addColumnIfMissing(QStringLiteral("orders"), QStringLiteral("coupon_code TEXT DEFAULT ''"));
     addColumnIfMissing(QStringLiteral("orders"),
                        QStringLiteral("payment_method TEXT NOT NULL DEFAULT 'cash'"));
     // Schema v4 (v2.11): scheduled reservations carry their pickup slot
     // on the order row itself; empty string = the ordinary order-now flow.
-    addColumnIfMissing(QStringLiteral("orders"),
-                       QStringLiteral("scheduled_for TEXT DEFAULT ''"));
+    addColumnIfMissing(QStringLiteral("orders"), QStringLiteral("scheduled_for TEXT DEFAULT ''"));
     return true;
 }
 
@@ -225,8 +222,8 @@ bool DataBaseHandler::addColumnIfMissing(const QString &table, const QString &de
         }
     }
     QSqlQuery alter(m_db);
-    const bool ok = alter.exec(QStringLiteral("ALTER TABLE %1 ADD COLUMN %2")
-                                   .arg(table, definition));
+    const bool ok =
+        alter.exec(QStringLiteral("ALTER TABLE %1 ADD COLUMN %2").arg(table, definition));
     if (!ok)
         qWarning() << "migration failed for" << table << ":" << alter.lastError().text();
     return ok;
@@ -240,9 +237,8 @@ bool DataBaseHandler::registerUser(const QString &userName, const QString &passw
                                    const QString &role)
 {
     QSqlQuery q(m_db);
-    q.prepare(QStringLiteral(
-        "INSERT INTO users (username, password, role, is_active, is_approved) "
-        "VALUES (:u, :p, :r, 1, :a)"));
+    q.prepare(QStringLiteral("INSERT INTO users (username, password, role, is_active, is_approved) "
+                             "VALUES (:u, :p, :r, 1, :a)"));
     q.bindValue(QStringLiteral(":u"), userName);
     q.bindValue(QStringLiteral(":p"), PasswordHasher::hash(password));
     q.bindValue(QStringLiteral(":r"), role);
@@ -277,10 +273,9 @@ bool DataBaseHandler::registerRestaurant(const QString &username, const QString 
                                          const QString &location, int priceRange)
 {
     QSqlQuery q(m_db);
-    q.prepare(QStringLiteral(
-        "INSERT INTO users (username, password, role, name, is_approved, "
-        "restaurant_type, location, price_range) "
-        "VALUES (:u, :p, 'restaurant', :n, 0, :t, :l, :pr)"));
+    q.prepare(QStringLiteral("INSERT INTO users (username, password, role, name, is_approved, "
+                             "restaurant_type, location, price_range) "
+                             "VALUES (:u, :p, 'restaurant', :n, 0, :t, :l, :pr)"));
     q.bindValue(QStringLiteral(":u"), username);
     q.bindValue(QStringLiteral(":p"), PasswordHasher::hash(password));
     q.bindValue(QStringLiteral(":n"), name);
@@ -328,8 +323,8 @@ bool DataBaseHandler::unblockUser(int userId)
 bool DataBaseHandler::approveRestaurant(int userId)
 {
     QSqlQuery q(m_db);
-    q.prepare(QStringLiteral(
-        "UPDATE users SET is_approved = 1 WHERE id = :id AND role = 'restaurant'"));
+    q.prepare(
+        QStringLiteral("UPDATE users SET is_approved = 1 WHERE id = :id AND role = 'restaurant'"));
     q.bindValue(QStringLiteral(":id"), userId);
     return q.exec();
 }
@@ -337,18 +332,18 @@ bool DataBaseHandler::approveRestaurant(int userId)
 bool DataBaseHandler::disapproveRestaurant(int userId)
 {
     QSqlQuery q(m_db);
-    q.prepare(QStringLiteral(
-        "UPDATE users SET is_approved = 0 WHERE id = :id AND role = 'restaurant'"));
+    q.prepare(
+        QStringLiteral("UPDATE users SET is_approved = 0 WHERE id = :id AND role = 'restaurant'"));
     q.bindValue(QStringLiteral(":id"), userId);
     return q.exec();
 }
 
-bool DataBaseHandler::loginUser(const QString &userName, const QString &password,
-                                QString &role, int &userId)
+bool DataBaseHandler::loginUser(const QString &userName, const QString &password, QString &role,
+                                int &userId)
 {
-    QSqlQuery &q = statement(QStringLiteral(
-        "SELECT id, role, password FROM users "
-        "WHERE username = :u AND is_active = 1 AND is_approved = 1"));
+    QSqlQuery &q =
+        statement(QStringLiteral("SELECT id, role, password FROM users "
+                                 "WHERE username = :u AND is_active = 1 AND is_approved = 1"));
     q.bindValue(QStringLiteral(":u"), userName);
 
     if (q.exec() && q.next()) {
@@ -359,18 +354,14 @@ bool DataBaseHandler::loginUser(const QString &userName, const QString &password
         // hex digests.  On the first successful legacy login the hash is
         // replaced with a salted PBKDF2 string, so the migration needs no
         // reset and completes per-user, lazily.
-        if (!authenticated
-            && PasswordHasher::verifyLegacySha256(password, stored)) {
+        if (!authenticated && PasswordHasher::verifyLegacySha256(password, stored)) {
             authenticated = true;
             QSqlQuery upgrade(m_db);
-            upgrade.prepare(QStringLiteral(
-                "UPDATE users SET password = :p WHERE id = :id"));
+            upgrade.prepare(QStringLiteral("UPDATE users SET password = :p WHERE id = :id"));
             upgrade.bindValue(QStringLiteral(":p"), PasswordHasher::hash(password));
-            upgrade.bindValue(QStringLiteral(":id"),
-                              q.value(QStringLiteral("id")).toInt());
+            upgrade.bindValue(QStringLiteral(":id"), q.value(QStringLiteral("id")).toInt());
             if (!upgrade.exec())
-                qWarning() << "password re-hash failed:"
-                           << upgrade.lastError().text();
+                qWarning() << "password re-hash failed:" << upgrade.lastError().text();
         }
 
         if (!authenticated)
@@ -415,8 +406,7 @@ bool DataBaseHandler::updateUserDetails(int userId, const QString &newUsername,
                                         const QString &newAddress)
 {
     QSqlQuery q(m_db);
-    q.prepare(QStringLiteral(
-        "UPDATE users SET username = :u, address = :a WHERE id = :id"));
+    q.prepare(QStringLiteral("UPDATE users SET username = :u, address = :a WHERE id = :id"));
     q.bindValue(QStringLiteral(":u"), newUsername);
     q.bindValue(QStringLiteral(":a"), newAddress);
     q.bindValue(QStringLiteral(":id"), userId);
@@ -444,12 +434,10 @@ int DataBaseHandler::getUserId(const QString &username)
 //! this machine are browsable immediately, even without the TCP server.
 QSqlQuery DataBaseHandler::getAllRestaurants(const QString &typeFilter,
                                              const QString &locationFilter,
-                                             const QString &nameFilter,
-                                             const QVector<int> &onlyIds)
+                                             const QString &nameFilter, const QVector<int> &onlyIds)
 {
-    QString sql = QStringLiteral(
-        "SELECT id, name, restaurant_type AS type, location, price_range "
-        "FROM users WHERE role = 'restaurant' AND is_approved = 1");
+    QString sql = QStringLiteral("SELECT id, name, restaurant_type AS type, location, price_range "
+                                 "FROM users WHERE role = 'restaurant' AND is_approved = 1");
     if (wantsFilter(typeFilter))
         sql += QStringLiteral(" AND restaurant_type = :type");
     if (wantsFilter(locationFilter))
@@ -537,9 +525,9 @@ bool DataBaseHandler::clearRestaurantsTable()
 bool DataBaseHandler::addRestaurant(const QJsonObject &restaurantData)
 {
     QSqlQuery q(m_db);
-    q.prepare(QStringLiteral(
-        "INSERT OR REPLACE INTO restaurants (id, name, type, location, price_range) "
-        "VALUES (:id, :n, :t, :l, :p)"));
+    q.prepare(
+        QStringLiteral("INSERT OR REPLACE INTO restaurants (id, name, type, location, price_range) "
+                       "VALUES (:id, :n, :t, :l, :p)"));
     q.bindValue(QStringLiteral(":id"), restaurantData[QLatin1String("id")].toInt());
     q.bindValue(QStringLiteral(":n"), restaurantData[QLatin1String("name")].toString());
     q.bindValue(QStringLiteral(":t"), restaurantData[QLatin1String("type")].toString());
@@ -557,7 +545,8 @@ QSqlQuery DataBaseHandler::getCachedRestaurants(const QString &typeFilter,
                                                 const QString &nameFilter,
                                                 const QVector<int> &onlyIds)
 {
-    QString sql = QStringLiteral("SELECT id, name, type, location, price_range FROM restaurants WHERE 1=1");
+    QString sql =
+        QStringLiteral("SELECT id, name, type, location, price_range FROM restaurants WHERE 1=1");
     if (wantsFilter(typeFilter))
         sql += QStringLiteral(" AND type = :type");
     if (wantsFilter(locationFilter))
@@ -589,17 +578,16 @@ QSqlQuery DataBaseHandler::getCachedRestaurants(const QString &typeFilter,
 // Menu (foods)
 // ===========================================================================
 
-bool DataBaseHandler::addFoodItem(int restaurantId, const QString &name,
-                                  double price, const QString &description)
+bool DataBaseHandler::addFoodItem(int restaurantId, const QString &name, double price,
+                                  const QString &description)
 {
     if (name.isEmpty() || price <= 0 || !validateRestaurant(restaurantId)) {
         qWarning() << "addFoodItem rejected (bad input or unapproved restaurant)";
         return false;
     }
     QSqlQuery q(m_db);
-    q.prepare(QStringLiteral(
-        "INSERT INTO foods (restaurant_id, name, price, description) "
-        "VALUES (:r, :n, :p, :d)"));
+    q.prepare(QStringLiteral("INSERT INTO foods (restaurant_id, name, price, description) "
+                             "VALUES (:r, :n, :p, :d)"));
     q.bindValue(QStringLiteral(":r"), restaurantId);
     q.bindValue(QStringLiteral(":n"), name);
     q.bindValue(QStringLiteral(":p"), price);
@@ -611,12 +599,12 @@ bool DataBaseHandler::addFoodItem(int restaurantId, const QString &name,
     return true;
 }
 
-bool DataBaseHandler::updateFoodItem(int foodId, const QString &name,
-                                     double price, const QString &description)
+bool DataBaseHandler::updateFoodItem(int foodId, const QString &name, double price,
+                                     const QString &description)
 {
     QSqlQuery q(m_db);
-    q.prepare(QStringLiteral(
-        "UPDATE foods SET name = :n, price = :p, description = :d WHERE id = :id"));
+    q.prepare(
+        QStringLiteral("UPDATE foods SET name = :n, price = :p, description = :d WHERE id = :id"));
     q.bindValue(QStringLiteral(":n"), name);
     q.bindValue(QStringLiteral(":p"), price);
     q.bindValue(QStringLiteral(":d"), description);
@@ -665,11 +653,11 @@ QSqlQuery DataBaseHandler::readAllOrders()
 
 QSqlQuery DataBaseHandler::getOrdersForRestaurant(int restaurantId)
 {
-    QSqlQuery &q = statement(QStringLiteral(
-        "SELECT o.id, o.restaurant_id, o.status, o.total_price, o.created_at, "
-        "o.scheduled_for, u.username "
-        "FROM orders o JOIN users u ON o.customer_id = u.id "
-        "WHERE o.restaurant_id = :r ORDER BY o.id DESC"));
+    QSqlQuery &q = statement(
+        QStringLiteral("SELECT o.id, o.restaurant_id, o.status, o.total_price, o.created_at, "
+                       "o.scheduled_for, u.username "
+                       "FROM orders o JOIN users u ON o.customer_id = u.id "
+                       "WHERE o.restaurant_id = :r ORDER BY o.id DESC"));
     q.bindValue(QStringLiteral(":r"), restaurantId);
     q.exec();
     return q;
@@ -677,12 +665,12 @@ QSqlQuery DataBaseHandler::getOrdersForRestaurant(int restaurantId)
 
 QSqlQuery DataBaseHandler::getOrdersForCustomer(int customerId)
 {
-    QSqlQuery &q = statement(QStringLiteral(
-        "SELECT o.id, o.status, o.total_price, o.created_at, o.review_submitted, "
-        "o.discount, o.coupon_code, o.payment_method, o.scheduled_for, "
-        "u.name AS restaurant_name "
-        "FROM orders o JOIN users u ON o.restaurant_id = u.id "
-        "WHERE o.customer_id = :c ORDER BY o.id DESC"));
+    QSqlQuery &q = statement(
+        QStringLiteral("SELECT o.id, o.status, o.total_price, o.created_at, o.review_submitted, "
+                       "o.discount, o.coupon_code, o.payment_method, o.scheduled_for, "
+                       "u.name AS restaurant_name "
+                       "FROM orders o JOIN users u ON o.restaurant_id = u.id "
+                       "WHERE o.customer_id = :c ORDER BY o.id DESC"));
     q.bindValue(QStringLiteral(":c"), customerId);
     q.exec();
     return q;
@@ -702,9 +690,8 @@ QSqlQuery DataBaseHandler::getOrderDetails(int orderId)
 QSqlQuery DataBaseHandler::getOrderItems(int orderId)
 {
     QSqlQuery q(m_db);
-    q.prepare(QStringLiteral(
-        "SELECT food_id, food_name, quantity, price_per_item "
-        "FROM order_items WHERE order_id = :id ORDER BY id"));
+    q.prepare(QStringLiteral("SELECT food_id, food_name, quantity, price_per_item "
+                             "FROM order_items WHERE order_id = :id ORDER BY id"));
     q.bindValue(QStringLiteral(":id"), orderId);
     q.exec();
     return q;
@@ -721,14 +708,12 @@ int DataBaseHandler::createNewOrder(const QJsonObject &orderData)
     q.bindValue(QStringLiteral(":c"), orderData[QLatin1String("customer_id")].toInt());
     q.bindValue(QStringLiteral(":t"), orderData[QLatin1String("total_price")].toDouble());
     q.bindValue(QStringLiteral(":s"), orderData[QLatin1String("status")].toString());
-    q.bindValue(QStringLiteral(":a"),
-                orderData[QLatin1String("created_at")].toString());
+    q.bindValue(QStringLiteral(":a"), orderData[QLatin1String("created_at")].toString());
     q.bindValue(QStringLiteral(":d"), orderData[QLatin1String("discount")].toDouble());
     q.bindValue(QStringLiteral(":cc"), orderData[QLatin1String("coupon_code")].toString());
     const QString pm = orderData[QLatin1String("payment_method")].toString();
     q.bindValue(QStringLiteral(":pm"), pm.isEmpty() ? QStringLiteral("cash") : pm);
-    q.bindValue(QStringLiteral(":sf"),
-                orderData[QLatin1String("scheduled_for")].toString());
+    q.bindValue(QStringLiteral(":sf"), orderData[QLatin1String("scheduled_for")].toString());
     if (!q.exec()) {
         qWarning() << "createNewOrder failed:" << q.lastError().text();
         return -1;
@@ -781,8 +766,8 @@ bool DataBaseHandler::updateOrderStatus(int orderId, const QString &newStatus)
 // Reviews
 // ===========================================================================
 
-bool DataBaseHandler::submitReview(int orderId, int restaurantId, int customerId,
-                                   int rating, const QString &comment)
+bool DataBaseHandler::submitReview(int orderId, int restaurantId, int customerId, int rating,
+                                   const QString &comment)
 {
     if (!m_db.transaction())
         return false;
@@ -803,8 +788,7 @@ bool DataBaseHandler::submitReview(int orderId, int restaurantId, int customerId
     }
 
     QSqlQuery flag(m_db);
-    flag.prepare(QStringLiteral(
-        "UPDATE orders SET review_submitted = 1 WHERE id = :id"));
+    flag.prepare(QStringLiteral("UPDATE orders SET review_submitted = 1 WHERE id = :id"));
     flag.bindValue(QStringLiteral(":id"), orderId);
     if (!flag.exec()) {
         m_db.rollback();
@@ -817,13 +801,12 @@ bool DataBaseHandler::submitReview(int orderId, int restaurantId, int customerId
 QSqlQuery DataBaseHandler::getReviews()
 {
     QSqlQuery q(m_db);
-    q.exec(QStringLiteral(
-        "SELECT r.order_id, r.restaurant_id, r.rating, r.comment, r.created_at, "
-        "u.username AS customer_name, rest.name AS restaurant_name "
-        "FROM reviews r "
-        "JOIN users u ON r.customer_id = u.id "
-        "JOIN users rest ON r.restaurant_id = rest.id "
-        "ORDER BY r.id DESC"));
+    q.exec(QStringLiteral("SELECT r.order_id, r.restaurant_id, r.rating, r.comment, r.created_at, "
+                          "u.username AS customer_name, rest.name AS restaurant_name "
+                          "FROM reviews r "
+                          "JOIN users u ON r.customer_id = u.id "
+                          "JOIN users rest ON r.restaurant_id = rest.id "
+                          "ORDER BY r.id DESC"));
     return q;
 }
 
@@ -856,9 +839,9 @@ bool DataBaseHandler::chargeWallet(int userId, double amount, const QString &not
     }
 
     QSqlQuery tx(m_db);
-    tx.prepare(QStringLiteral(
-        "INSERT INTO wallet_transactions (user_id, amount, kind, note, created_at) "
-        "VALUES (:u, :a, 'topup', :n, datetime('now','localtime'))"));
+    tx.prepare(
+        QStringLiteral("INSERT INTO wallet_transactions (user_id, amount, kind, note, created_at) "
+                       "VALUES (:u, :a, 'topup', :n, datetime('now','localtime'))"));
     tx.bindValue(QStringLiteral(":u"), userId);
     tx.bindValue(QStringLiteral(":a"), amount);
     tx.bindValue(QStringLiteral(":n"), note);
@@ -905,9 +888,9 @@ bool DataBaseHandler::payFromWallet(int userId, double amount, int orderId)
 
 QSqlQuery DataBaseHandler::getWalletTransactions(int userId)
 {
-    QSqlQuery &q = statement(QStringLiteral(
-        "SELECT amount, kind, note, order_id, created_at FROM wallet_transactions "
-        "WHERE user_id = :u ORDER BY id DESC LIMIT 20"));
+    QSqlQuery &q = statement(
+        QStringLiteral("SELECT amount, kind, note, order_id, created_at FROM wallet_transactions "
+                       "WHERE user_id = :u ORDER BY id DESC LIMIT 20"));
     q.bindValue(QStringLiteral(":u"), userId);
     q.exec();
     return q;
@@ -917,9 +900,8 @@ QSqlQuery DataBaseHandler::getWalletTransactions(int userId)
 // Coupons (schema v3)
 // ===========================================================================
 
-bool DataBaseHandler::createCoupon(const QString &code, const QString &kind,
-                                   double value, double minOrder,
-                                   const QString &expiresAt, int maxUses)
+bool DataBaseHandler::createCoupon(const QString &code, const QString &kind, double value,
+                                   double minOrder, const QString &expiresAt, int maxUses)
 {
     const QString normalized = code.trimmed().toUpper();
     if (normalized.isEmpty() || value <= 0)
@@ -1014,7 +996,8 @@ CouponResult DataBaseHandler::validateCoupon(const QString &code, double orderTo
         result.message = QStringLiteral("این کد تخفیف غیرفعال است.");
         return result;
     }
-    if (!expiresAt.isEmpty() && expiresAt < QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd hh:mm:ss"))) {
+    if (!expiresAt.isEmpty() &&
+        expiresAt < QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd hh:mm:ss"))) {
         result.message = QStringLiteral("این کد تخفیف منقضی شده است.");
         return result;
     }
@@ -1028,9 +1011,7 @@ CouponResult DataBaseHandler::validateCoupon(const QString &code, double orderTo
     }
 
     result.ok = true;
-    result.discount = (kind == QLatin1String("percent"))
-                          ? orderTotal * value / 100.0
-                          : value;
+    result.discount = (kind == QLatin1String("percent")) ? orderTotal * value / 100.0 : value;
     result.discount = qMin(result.discount, orderTotal);
     result.message = QStringLiteral("کد تخفیف اعمال شد");
     return result;
@@ -1068,9 +1049,8 @@ bool DataBaseHandler::replaceMealPlan(int restaurantId, const QHash<int, QList<i
     }
 
     QSqlQuery insert(m_db);
-    insert.prepare(QStringLiteral(
-        "INSERT INTO meal_plans (restaurant_id, food_id, weekday) "
-        "VALUES (:r, :f, :d)"));
+    insert.prepare(QStringLiteral("INSERT INTO meal_plans (restaurant_id, food_id, weekday) "
+                                  "VALUES (:r, :f, :d)"));
     for (auto it = plan.constBegin(); it != plan.constEnd(); ++it) {
         for (const int foodId : it.value()) {
             insert.bindValue(QStringLiteral(":r"), restaurantId);
@@ -1094,11 +1074,10 @@ bool DataBaseHandler::replaceMealPlan(int restaurantId, const QHash<int, QList<i
 QSqlQuery DataBaseHandler::getMealPlan(int restaurantId)
 {
     QSqlQuery q(m_db);
-    q.prepare(QStringLiteral(
-        "SELECT mp.weekday, mp.food_id, f.name, f.price "
-        "FROM meal_plans mp JOIN foods f ON f.id = mp.food_id "
-        "WHERE mp.restaurant_id = :r "
-        "ORDER BY mp.weekday, f.name COLLATE NOCASE"));
+    q.prepare(QStringLiteral("SELECT mp.weekday, mp.food_id, f.name, f.price "
+                             "FROM meal_plans mp JOIN foods f ON f.id = mp.food_id "
+                             "WHERE mp.restaurant_id = :r "
+                             "ORDER BY mp.weekday, f.name COLLATE NOCASE"));
     q.bindValue(QStringLiteral(":r"), restaurantId);
     q.exec();
     return q;
@@ -1106,8 +1085,8 @@ QSqlQuery DataBaseHandler::getMealPlan(int restaurantId)
 
 bool DataBaseHandler::hasMealPlan(int restaurantId)
 {
-    QSqlQuery &q = statement(QStringLiteral(
-        "SELECT 1 FROM meal_plans WHERE restaurant_id = :r LIMIT 1"));
+    QSqlQuery &q =
+        statement(QStringLiteral("SELECT 1 FROM meal_plans WHERE restaurant_id = :r LIMIT 1"));
     q.bindValue(QStringLiteral(":r"), restaurantId);
     return q.exec() && q.next();
 }
@@ -1117,8 +1096,8 @@ QSet<int> DataBaseHandler::planFoodIds(int restaurantId, int weekday)
     QSet<int> ids;
     if (weekday < 0 || weekday > 6)
         return ids;
-    QSqlQuery &q = statement(QStringLiteral(
-        "SELECT food_id FROM meal_plans WHERE restaurant_id = :r AND weekday = :d"));
+    QSqlQuery &q = statement(
+        QStringLiteral("SELECT food_id FROM meal_plans WHERE restaurant_id = :r AND weekday = :d"));
     q.bindValue(QStringLiteral(":r"), restaurantId);
     q.bindValue(QStringLiteral(":d"), weekday);
     if (q.exec()) {
@@ -1135,8 +1114,7 @@ QSet<int> DataBaseHandler::planFoodIds(int restaurantId, int weekday)
 bool DataBaseHandler::isFavorite(int userId, int restaurantId)
 {
     QSqlQuery q(m_db);
-    q.prepare(QStringLiteral(
-        "SELECT 1 FROM favorites WHERE user_id = :u AND restaurant_id = :r"));
+    q.prepare(QStringLiteral("SELECT 1 FROM favorites WHERE user_id = :u AND restaurant_id = :r"));
     q.bindValue(QStringLiteral(":u"), userId);
     q.bindValue(QStringLiteral(":r"), restaurantId);
     return q.exec() && q.next();
@@ -1146,15 +1124,14 @@ bool DataBaseHandler::setFavorite(int userId, int restaurantId, bool favorite)
 {
     QSqlQuery q(m_db);
     if (favorite) {
-        q.prepare(QStringLiteral(
-            "INSERT OR IGNORE INTO favorites (user_id, restaurant_id, created_at) "
-            "VALUES (:u, :r, datetime('now','localtime'))"));
+        q.prepare(
+            QStringLiteral("INSERT OR IGNORE INTO favorites (user_id, restaurant_id, created_at) "
+                           "VALUES (:u, :r, datetime('now','localtime'))"));
         q.bindValue(QStringLiteral(":u"), userId);
         q.bindValue(QStringLiteral(":r"), restaurantId);
         return q.exec();
     }
-    q.prepare(QStringLiteral(
-        "DELETE FROM favorites WHERE user_id = :u AND restaurant_id = :r"));
+    q.prepare(QStringLiteral("DELETE FROM favorites WHERE user_id = :u AND restaurant_id = :r"));
     q.bindValue(QStringLiteral(":u"), userId);
     q.bindValue(QStringLiteral(":r"), restaurantId);
     return q.exec();

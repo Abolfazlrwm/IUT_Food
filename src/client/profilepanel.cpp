@@ -18,8 +18,8 @@
 #include <QTextEdit>
 #include <QVBoxLayout>
 
-ProfilePanel::ProfilePanel(DataBaseHandler *dbHandler, int userId,
-                           const QString &username, QWidget *parent)
+ProfilePanel::ProfilePanel(DataBaseHandler *dbHandler, int userId, const QString &username,
+                           QWidget *parent)
     : QWidget(parent), m_dbHandler(dbHandler), m_userId(userId), m_username(username)
 {
     setLayoutDirection(Qt::RightToLeft);
@@ -47,19 +47,17 @@ void ProfilePanel::refreshHistory()
         QString displayText = QStringLiteral("سفارش #%1 — %2 — وضعیت: %3")
                                   .arg(orderId)
                                   .arg(restaurant, OrderStatus::toPersian(status));
-        const QString scheduledFor =
-            query.value(QStringLiteral("scheduled_for")).toString();
+        const QString scheduledFor = query.value(QStringLiteral("scheduled_for")).toString();
         if (!scheduledFor.isEmpty()) {
-            const QDateTime pickup =
-                QDateTime::fromString(scheduledFor, Qt::ISODate);
-            displayText += QStringLiteral(" — تحویل رزروشده: %1")
-                               .arg(pickup.isValid()
-                                        ? pickup.toString(QStringLiteral("MM-dd hh:mm"))
-                                        : scheduledFor);
+            const QDateTime pickup = QDateTime::fromString(scheduledFor, Qt::ISODate);
+            displayText +=
+                QStringLiteral(" — تحویل رزروشده: %1")
+                    .arg(pickup.isValid() ? pickup.toString(QStringLiteral("MM-dd hh:mm"))
+                                          : scheduledFor);
         }
         if (discount > 0)
-            displayText += QStringLiteral(" — تخفیف: %1 تومان")
-                               .arg(QString::number(discount, 'f', 0));
+            displayText +=
+                QStringLiteral(" — تخفیف: %1 تومان").arg(QString::number(discount, 'f', 0));
         if (payment == QLatin1String("wallet"))
             displayText += QStringLiteral(" — کیف پول");
         auto *item = new QListWidgetItem(displayText, m_historyList);
@@ -84,8 +82,8 @@ void ProfilePanel::refreshWallet()
             const int orderId = tx.value(QStringLiteral("order_id")).toInt();
             QString text;
             if (kind == QLatin1String("topup"))
-                text = QStringLiteral("شارژ کیف پول — %1 تومان")
-                           .arg(QString::number(amount, 'f', 0));
+                text =
+                    QStringLiteral("شارژ کیف پول — %1 تومان").arg(QString::number(amount, 'f', 0));
             else
                 text = QStringLiteral("پرداخت سفارش #%1 — %2 تومان")
                            .arg(orderId)
@@ -109,10 +107,10 @@ void ProfilePanel::setupUi()
     m_navigationList->addItem(QStringLiteral("تنظیمات پروفایل"));
 
     m_contentStack = new QStackedWidget(this);
-    m_contentStack->addWidget(createHistoryPage());   // index 0
-    m_contentStack->addWidget(createWalletPage());    // index 1
-    m_contentStack->addWidget(createSettingsPage());  // index 2
-    m_contentStack->addWidget(createOrderDetailPage());// index 3
+    m_contentStack->addWidget(createHistoryPage());     // index 0
+    m_contentStack->addWidget(createWalletPage());      // index 1
+    m_contentStack->addWidget(createSettingsPage());    // index 2
+    m_contentStack->addWidget(createOrderDetailPage()); // index 3
 
     mainLayout->addWidget(m_contentStack, 1);
     mainLayout->addWidget(m_navigationList);
@@ -144,9 +142,8 @@ QWidget *ProfilePanel::createHistoryPage()
     reorderButton->setEnabled(false);
     layout->addWidget(reorderButton);
 
-    connect(m_historyList, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
-        loadOrderDetails(item->data(Qt::UserRole).toInt());
-    });
+    connect(m_historyList, &QListWidget::itemClicked, this,
+            [this](QListWidgetItem *item) { loadOrderDetails(item->data(Qt::UserRole).toInt()); });
     connect(m_historyList, &QListWidget::itemSelectionChanged, this, [this, reorderButton]() {
         reorderButton->setEnabled(m_historyList->currentItem() != nullptr);
     });
@@ -175,16 +172,19 @@ void ProfilePanel::reorderSelectedOrder()
         QJsonObject foodData;
         foodData[QLatin1String("id")] = itemsQuery.value(QStringLiteral("food_id")).toInt();
         foodData[QLatin1String("name")] = itemsQuery.value(QStringLiteral("food_name")).toString();
-        foodData[QLatin1String("price")] = itemsQuery.value(QStringLiteral("price_per_item")).toDouble();
+        foodData[QLatin1String("price")] =
+            itemsQuery.value(QStringLiteral("price_per_item")).toDouble();
         foodData[QLatin1String("restaurant_id")] = restaurantId;
         emit reorderRequested(foodData, itemsQuery.value(QStringLiteral("quantity")).toInt());
         ++added;
     }
 
     if (added > 0)
-        QMessageBox::information(this, QStringLiteral("سفارش دوباره"),
-                                 QStringLiteral("%1 آیتم به سبد خرید اضافه شد\n"
-                                                "از دکمه سبد خرید می‌توانید checkout کنید.").arg(added));
+        QMessageBox::information(
+            this, QStringLiteral("سفارش دوباره"),
+            QStringLiteral("%1 آیتم به سبد خرید اضافه شد\n"
+                           "از دکمه سبد خرید می‌توانید checkout کنید.")
+                .arg(added));
 }
 
 QWidget *ProfilePanel::createWalletPage()
@@ -211,9 +211,9 @@ QWidget *ProfilePanel::createWalletPage()
 
     connect(chargeButton, &QPushButton::clicked, this, [this]() {
         bool ok = false;
-        const double amount = QInputDialog::getDouble(
-            this, QStringLiteral("شارژ کیف پول"),
-            QStringLiteral("مبلغ (تومان):"), 100000, 10000, 50000000, 1000, &ok);
+        const double amount = QInputDialog::getDouble(this, QStringLiteral("شارژ کیف پول"),
+                                                      QStringLiteral("مبلغ (تومان):"), 100000,
+                                                      10000, 50000000, 1000, &ok);
         if (!ok)
             return;
         if (!m_dbHandler->chargeWallet(m_userId, amount, QStringLiteral("شارژ دستی"))) {
@@ -257,15 +257,17 @@ QWidget *ProfilePanel::createSettingsPage()
 
     connect(saveButton, &QPushButton::clicked, this, [this]() {
         const QString newName = m_nameEdit->text().trimmed();
-        if (newName.isEmpty() || !m_dbHandler->updateUserDetails(m_userId, newName,
-                                                                 m_addressEdit->text().trimmed())) {
-            QMessageBox::warning(this, QStringLiteral("خطا"),
-                                 QStringLiteral("ذخیره اطلاعات ناموفق بود (نام ممکن است تکراری باشد)."));
+        if (newName.isEmpty() ||
+            !m_dbHandler->updateUserDetails(m_userId, newName, m_addressEdit->text().trimmed())) {
+            QMessageBox::warning(
+                this, QStringLiteral("خطا"),
+                QStringLiteral("ذخیره اطلاعات ناموفق بود (نام ممکن است تکراری باشد)."));
             return;
         }
         m_username = newName;
-        QMessageBox::information(this, QStringLiteral("ذخیره شد"),
-                                 QStringLiteral("اطلاعات پروفایل به‌روزرسانی شد."));
+        QMessageBox::information(
+            this, QStringLiteral("ذخیره شد"),
+            QStringLiteral("اطلاعات پروفایل به‌روزرسانی شد."));
         refreshHistory();
     });
 
@@ -307,8 +309,8 @@ QWidget *ProfilePanel::createOrderDetailPage()
     auto *chatHistory = new QTextEdit(page);
     chatHistory->setReadOnly(true);
     chatHistory->setObjectName(QStringLiteral("chatHistory"));
-    chatHistory->setPlaceholderText(
-        QStringLiteral("گفت‌وگوی این سفارش با رستوران اینجا نمایش داده می‌شود…"));
+    chatHistory->setPlaceholderText(QStringLiteral(
+        "گفت‌وگوی این سفارش با رستوران اینجا نمایش داده می‌شود…"));
     m_trackerChatHistory = chatHistory; // lives as long as the panel does
 
     auto *messageInput = new QLineEdit(page);
@@ -342,23 +344,25 @@ QWidget *ProfilePanel::createOrderDetailPage()
     reviewTextEdit->setPlaceholderText(QStringLiteral("نظر خود را بنویسید…"));
     reviewTextEdit->setMaximumHeight(70);
     auto *submitReviewButton = new QPushButton(QStringLiteral("ثبت نهایی نظر"), ratingBox);
-    connect(submitReviewButton, &QPushButton::clicked, this, [this, ratingSpinBox, reviewTextEdit, ratingBox]() {
-        m_currentRating = ratingSpinBox->value();
-        // Save locally (always available) and mirror to the server when online.
-        if (m_dbHandler->submitReview(m_currentOrderId, m_currentRestaurantId, m_userId,
-                                      m_currentRating, reviewTextEdit->toPlainText().trimmed())) {
-            NetworkManager::instance().sendJson(QJsonObject{
-                {QStringLiteral("command"), QStringLiteral("submit_review")},
-                {QStringLiteral("order_id"), m_currentOrderId},
-                {QStringLiteral("rating"), m_currentRating},
-                {QStringLiteral("review_text"), reviewTextEdit->toPlainText().trimmed()}});
-            ratingBox->setTitle(QStringLiteral("نظر شما ثبت شد؛ ممنون!"));
-            ratingBox->setEnabled(false);
-        } else {
-            QMessageBox::warning(this, QStringLiteral("خطا"),
-                                 QStringLiteral("ثبت نظر ناموفق بود."));
-        }
-    });
+    connect(submitReviewButton, &QPushButton::clicked, this,
+            [this, ratingSpinBox, reviewTextEdit, ratingBox]() {
+                m_currentRating = ratingSpinBox->value();
+                // Save locally (always available) and mirror to the server when online.
+                if (m_dbHandler->submitReview(m_currentOrderId, m_currentRestaurantId, m_userId,
+                                              m_currentRating,
+                                              reviewTextEdit->toPlainText().trimmed())) {
+                    NetworkManager::instance().sendJson(QJsonObject{
+                        {QStringLiteral("command"), QStringLiteral("submit_review")},
+                        {QStringLiteral("order_id"), m_currentOrderId},
+                        {QStringLiteral("rating"), m_currentRating},
+                        {QStringLiteral("review_text"), reviewTextEdit->toPlainText().trimmed()}});
+                    ratingBox->setTitle(QStringLiteral("نظر شما ثبت شد؛ ممنون!"));
+                    ratingBox->setEnabled(false);
+                } else {
+                    QMessageBox::warning(this, QStringLiteral("خطا"),
+                                         QStringLiteral("ثبت نظر ناموفق بود."));
+                }
+            });
     ratingLayout->addRow(QStringLiteral("امتیاز شما:"), ratingSpinBox);
     ratingLayout->addRow(QStringLiteral("متن نظر:"), reviewTextEdit);
     ratingLayout->addRow(submitReviewButton);
@@ -382,8 +386,7 @@ QWidget *ProfilePanel::createOrderDetailPage()
 //! A line the server forwarded for one of this customer's chat rooms.
 //! Only the order that is open on the detail page is rendered; the
 //! sender name comes from the server, stamped from the session.
-void ProfilePanel::appendIncomingChat(int orderId, const QString &sender,
-                                      const QString &message)
+void ProfilePanel::appendIncomingChat(int orderId, const QString &sender, const QString &message)
 {
     if (orderId != m_currentOrderId || !m_trackerChatHistory)
         return;
@@ -444,8 +447,8 @@ void ProfilePanel::loadOrderDetails(int orderId)
         const QString name = itemsQuery.value(QStringLiteral("food_name")).toString();
         const int quantity = itemsQuery.value(QStringLiteral("quantity")).toInt();
         const double price = itemsQuery.value(QStringLiteral("price_per_item")).toDouble();
-        itemsList->addItem(QStringLiteral("%1 ×%2 — %3 تومان")
-                               .arg(name).arg(quantity).arg(price * quantity));
+        itemsList->addItem(
+            QStringLiteral("%1 ×%2 — %3 تومان").arg(name).arg(quantity).arg(price * quantity));
     }
 
     const bool canConfirmDelivery = (status == OrderStatus::Shipped);
@@ -470,16 +473,18 @@ void ProfilePanel::markOrderDelivered()
         return;
 
     if (!m_dbHandler->updateOrderStatus(m_currentOrderId, QString(OrderStatus::Delivered))) {
-        QMessageBox::warning(this, QStringLiteral("خطا"), QStringLiteral("به‌روزرسانی وضعیت ناموفق بود."));
+        QMessageBox::warning(
+            this, QStringLiteral("خطا"),
+            QStringLiteral("به‌روزرسانی وضعیت ناموفق بود."));
         return;
     }
 
     // Mirror the transition to the server so the restaurant dashboard and
     // any other session stay in sync.
-    NetworkManager::instance().sendJson(QJsonObject{
-        {QStringLiteral("command"), QStringLiteral("update_order_status")},
-        {QStringLiteral("order_id"), m_currentOrderId},
-        {QStringLiteral("new_status"), QString(OrderStatus::Delivered)}});
+    NetworkManager::instance().sendJson(
+        QJsonObject{{QStringLiteral("command"), QStringLiteral("update_order_status")},
+                    {QStringLiteral("order_id"), m_currentOrderId},
+                    {QStringLiteral("new_status"), QString(OrderStatus::Delivered)}});
 
     loadOrderDetails(m_currentOrderId); // refresh the page (shows the review box now)
 }

@@ -75,12 +75,10 @@ bool runHealthCheck(const QString &host, quint16 port, int timeoutMs = 5000)
         if (!socket.waitForReadyRead(qMax(1, int(deadline.remainingTime()))))
             break;
         while (socket.canReadLine()) {
-            const QJsonObject obj =
-                QJsonDocument::fromJson(socket.readLine().trimmed()).object();
+            const QJsonObject obj = QJsonDocument::fromJson(socket.readLine().trimmed()).object();
             if (obj.value(QLatin1String("type")).toString() == QLatin1String("pong")) {
                 std::printf("healthy: server version %s\n",
-                            qPrintable(obj.value(QLatin1String("server_version"))
-                                           .toString()));
+                            qPrintable(obj.value(QLatin1String("server_version")).toString()));
                 return true;
             }
         }
@@ -101,8 +99,8 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationVersion(QString::fromLatin1(IUT_FOOD_VERSION));
 
     QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral(
-        "TCP server for the IUT-Food ordering system (newline-delimited JSON)."));
+    parser.setApplicationDescription(
+        QStringLiteral("TCP server for the IUT-Food ordering system (newline-delimited JSON)."));
     parser.addHelpOption();
     parser.addVersionOption();
     QCommandLineOption portOption({QStringLiteral("p"), QStringLiteral("port")},
@@ -131,8 +129,7 @@ int main(int argc, char *argv[])
     QCommandLineOption logLevelOption(QStringLiteral("log-level"),
                                       QStringLiteral("Minimum severity: debug, info, warning "
                                                      "or error."),
-                                      QStringLiteral("level"),
-                                      QStringLiteral("info"));
+                                      QStringLiteral("level"), QStringLiteral("info"));
     // v2.5: rolling SQLite snapshots + a machine-readable audit trail.
     QCommandLineOption backupDirOption(QStringLiteral("backup-dir"),
                                        QStringLiteral("Directory for rolling SQLite "
@@ -142,13 +139,11 @@ int main(int argc, char *argv[])
     QCommandLineOption backupIntervalOption(QStringLiteral("backup-interval"),
                                             QStringLiteral("Minutes between snapshots "
                                                            "(default 60)."),
-                                            QStringLiteral("minutes"),
-                                            QStringLiteral("60"));
+                                            QStringLiteral("minutes"), QStringLiteral("60"));
     QCommandLineOption backupKeepOption(QStringLiteral("backup-keep"),
                                         QStringLiteral("How many snapshot generations to "
                                                        "keep (default 5)."),
-                                        QStringLiteral("count"),
-                                        QStringLiteral("5"));
+                                        QStringLiteral("count"), QStringLiteral("5"));
     QCommandLineOption auditFileOption(QStringLiteral("audit-file"),
                                        QStringLiteral("Append one JSON object per security-"
                                                       "relevant event (logins, admin "
@@ -170,12 +165,10 @@ int main(int argc, char *argv[])
     QCommandLineOption hostOption(QStringLiteral("host"),
                                   QStringLiteral("Host for --healthcheck (default "
                                                  "127.0.0.1)."),
-                                  QStringLiteral("host"),
-                                  QStringLiteral("127.0.0.1"));
-    parser.addOptions({portOption, dbOption, tlsCertOption, tlsKeyOption,
-                       logFileOption, logLevelOption, backupDirOption,
-                       backupIntervalOption, backupKeepOption, auditFileOption,
-                       metricsPortOption, healthCheckOption, hostOption});
+                                  QStringLiteral("host"), QStringLiteral("127.0.0.1"));
+    parser.addOptions({portOption, dbOption, tlsCertOption, tlsKeyOption, logFileOption,
+                       logLevelOption, backupDirOption, backupIntervalOption, backupKeepOption,
+                       auditFileOption, metricsPortOption, healthCheckOption, hostOption});
     parser.process(app);
 
     // v2.7: the health check must run before any database is touched -
@@ -191,9 +184,9 @@ int main(int argc, char *argv[])
     AuditLog::instance().configure(parser.value(auditFileOption));
 
     DataBaseHandler &db = DataBaseHandler::instance();
-    const QString dbPath = parser.isSet(dbOption)
-        ? parser.value(dbOption)
-        : QCoreApplication::applicationDirPath() + QStringLiteral("/iut_food.db");
+    const QString dbPath = parser.isSet(dbOption) ? parser.value(dbOption)
+                                                  : QCoreApplication::applicationDirPath() +
+                                                        QStringLiteral("/iut_food.db");
     if (!db.openDataBase(dbPath)) {
         LOG_ERROR("server", QString("failed to open database: %1").arg(dbPath));
         return 1;
@@ -216,16 +209,15 @@ int main(int argc, char *argv[])
             return 1;
         }
     } else {
-        LOG_WARNING("server",
-                    "TLS is OFF: passwords and session tokens cross the network "
-                    "in cleartext. Generate a certificate with "
-                    "scripts/generate_certs.sh and pass --tls-cert/--tls-key; "
-                    "the desktop client connects with TLS by default.");
+        LOG_WARNING("server", "TLS is OFF: passwords and session tokens cross the network "
+                              "in cleartext. Generate a certificate with "
+                              "scripts/generate_certs.sh and pass --tls-cert/--tls-key; "
+                              "the desktop client connects with TLS by default.");
     }
     const quint16 port = quint16(qMax(1, parser.value(portOption).toInt()));
     if (!server.listen(QHostAddress::Any, port)) {
-        LOG_ERROR("server", QString("failed to start on port %1: %2")
-                                .arg(port).arg(server.errorString()));
+        LOG_ERROR("server",
+                  QString("failed to start on port %1: %2").arg(port).arg(server.errorString()));
         return 1;
     }
 
@@ -233,7 +225,7 @@ int main(int argc, char *argv[])
                            .arg(port)
                            .arg(server.isTlsEnabled() ? QStringLiteral("(TLS enabled)")
                                                       : QStringLiteral("(plain TCP)"),
-                               dbPath));
+                                dbPath));
     if (parser.isSet(logFileOption))
         LOG_INFO("server", QString("log file: %1").arg(parser.value(logFileOption)));
     if (parser.isSet(auditFileOption))
@@ -246,11 +238,12 @@ int main(int argc, char *argv[])
         const quint16 metricsPort = quint16(qMax(1, parser.value(metricsPortOption).toInt()));
         if (!metrics.listen(QHostAddress::Any, metricsPort)) {
             LOG_ERROR("server", QString("failed to open the metrics port %1: %2")
-                                    .arg(metricsPort).arg(metrics.errorString()));
+                                    .arg(metricsPort)
+                                    .arg(metrics.errorString()));
             return 1;
         }
-        LOG_INFO("server", QString("Prometheus metrics on http://0.0.0.0:%1/metrics")
-                               .arg(metricsPort));
+        LOG_INFO("server",
+                 QString("Prometheus metrics on http://0.0.0.0:%1/metrics").arg(metricsPort));
     }
 
     // v2.5: rolling backups.  The manager owns a QTimer on this event
@@ -258,8 +251,7 @@ int main(int argc, char *argv[])
     // --backup-interval minutes, keeping --backup-keep generations.
     BackupManager backups(&app);
     if (parser.isSet(backupDirOption)) {
-        backups.configure(dbPath,
-                          parser.value(backupDirOption),
+        backups.configure(dbPath, parser.value(backupDirOption),
                           qMax(1, parser.value(backupIntervalOption).toInt()),
                           qMax(1, parser.value(backupKeepOption).toInt()));
         QObject::connect(&backups, &BackupManager::backupFinished,
@@ -282,8 +274,8 @@ int main(int argc, char *argv[])
             return;
         stopWatcher.stop();
         LOG_INFO("server", "shutdown signal received - closing listener");
-        server.close();             // stop accepting new connections
-        server.disconnectClients(); // polite goodbye to the connected ones
+        server.close();                                  // stop accepting new connections
+        server.disconnectClients();                      // polite goodbye to the connected ones
         QTimer::singleShot(150, &app, [&app, &backups] { // let the goodbye bytes flush
             // v2.5: one final snapshot so the backup trail ends on a
             // fresh copy even when the server is stopped early.  A

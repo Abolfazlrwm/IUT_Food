@@ -14,8 +14,7 @@
 
 CheckoutDialog::CheckoutDialog(ShoppingCart *cart, int userId, DataBaseHandler *dbHandler,
                                QWidget *parent)
-    : QDialog(parent), ui(new Ui::CheckoutDialog),
-      m_dbHandler(dbHandler), m_userId(userId)
+    : QDialog(parent), ui(new Ui::CheckoutDialog), m_dbHandler(dbHandler), m_userId(userId)
 {
     ui->setupUi(this);
 
@@ -32,14 +31,13 @@ CheckoutDialog::CheckoutDialog(ShoppingCart *cart, int userId, DataBaseHandler *
             QStringLiteral("%1 ×%2 — %3 تومان")
                 .arg(cartItem.foodData.value(QLatin1String("name")).toString())
                 .arg(cartItem.quantity)
-                .arg(cartItem.foodData.value(QLatin1String("price")).toDouble()
-                     * cartItem.quantity));
+                .arg(cartItem.foodData.value(QLatin1String("price")).toDouble() *
+                     cartItem.quantity));
     }
 
-    connect(ui->applyCouponButton, &QPushButton::clicked,
-            this, &CheckoutDialog::onApplyCoupon);
-    connect(ui->paymentCombo, &QComboBox::currentIndexChanged,
-            this, &CheckoutDialog::refreshTotals);
+    connect(ui->applyCouponButton, &QPushButton::clicked, this, &CheckoutDialog::onApplyCoupon);
+    connect(ui->paymentCombo, &QComboBox::currentIndexChanged, this,
+            &CheckoutDialog::refreshTotals);
     connect(ui->buttonBox, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(ui->buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
@@ -62,8 +60,7 @@ CheckoutDialog::CheckoutDialog(ShoppingCart *cart, int userId, DataBaseHandler *
     // schedule row at its index parks the row right above the buttons.
     auto *vertical = static_cast<QVBoxLayout *>(ui->verticalLayout);
     vertical->insertLayout(vertical->indexOf(ui->buttonBox), scheduleRow);
-    connect(m_scheduleCheck, &QCheckBox::toggled,
-            this, &CheckoutDialog::onScheduleToggled);
+    connect(m_scheduleCheck, &QCheckBox::toggled, this, &CheckoutDialog::onScheduleToggled);
 
     refreshTotals();
 }
@@ -75,8 +72,8 @@ CheckoutDialog::~CheckoutDialog()
 
 QString CheckoutDialog::paymentMethod() const
 {
-    return (ui->paymentCombo->currentIndex() == 1)
-               ? QStringLiteral("wallet") : QStringLiteral("cash");
+    return (ui->paymentCombo->currentIndex() == 1) ? QStringLiteral("wallet")
+                                                   : QStringLiteral("cash");
 }
 
 QString CheckoutDialog::scheduledForIso() const
@@ -131,10 +128,9 @@ void CheckoutDialog::refreshTotals()
     const bool wallet = (paymentMethod() == QLatin1String("wallet"));
 
     if (m_discount > 0)
-        ui->discountLabel->setText(
-            QStringLiteral("تخفیف (%1): %2 تومان")
-                .arg(m_couponCode)
-                .arg(QString::number(m_discount, 'f', 0)));
+        ui->discountLabel->setText(QStringLiteral("تخفیف (%1): %2 تومان")
+                                       .arg(m_couponCode)
+                                       .arg(QString::number(m_discount, 'f', 0)));
     ui->discountLabel->setVisible(m_discount > 0);
 
     double balance = 0.0;
@@ -145,16 +141,15 @@ void CheckoutDialog::refreshTotals()
     ui->walletBalanceLabel->setVisible(wallet);
 
     ui->finalPriceLabel->setText(
-        QStringLiteral("مبلغ قابل پرداخت: %1 تومان")
-            .arg(QString::number(finalTotal(), 'f', 0)));
+        QStringLiteral("مبلغ قابل پرداخت: %1 تومان").arg(QString::number(finalTotal(), 'f', 0)));
 
     // Block the purchase when the wallet cannot cover the total.
     const bool walletShort = wallet && (balance < finalTotal());
     if (auto *okButton = ui->buttonBox->button(QDialogButtonBox::Ok)) {
         okButton->setEnabled(!walletShort);
-        okButton->setToolTip(walletShort
-            ? QStringLiteral("موجودی کیف پول کافی نیست — ابتدا کیف پول را شارژ کنید.")
-            : QString());
+        okButton->setToolTip(
+            walletShort ? QStringLiteral("موجودی کیف پول کافی نیست — ابتدا کیف پول را شارژ کنید.")
+                        : QString());
     }
     if (walletShort) {
         ui->walletBalanceLabel->setStyleSheet(

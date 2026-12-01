@@ -22,8 +22,7 @@ namespace AppDirs {
 inline QString dataDir()
 {
 #if defined(Q_OS_ANDROID) || defined(Q_OS_MACOS)
-    const QString dir = QStandardPaths::writableLocation(
-        QStandardPaths::AppDataLocation);
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     if (!dir.isEmpty() && !QDir(dir).exists())
         QDir().mkpath(dir);
     return dir;

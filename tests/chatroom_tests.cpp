@@ -32,10 +32,10 @@ class ChatroomTests : public QObject
     QTemporaryDir m_dir;
     Server *m_server = nullptr;
     quint16 m_port = 0;
-    int m_orderId = -1;     //!< the kebab order every test speaks about
+    int m_orderId = -1; //!< the kebab order every test speaks about
     int m_customerId = -1;
     int m_kebabId = -1;
-    int m_burgerId = -1;    //!< the intruder's restaurant (not a party)
+    int m_burgerId = -1; //!< the intruder's restaurant (not a party)
 
     //! Sends one request line and collects the matching reply, matched
     //! by the echoed "command" field (push notifications never carry one).
@@ -48,8 +48,7 @@ class ChatroomTests : public QObject
         const QString wantCommand = request.value(QLatin1String("command")).toString();
         while (timer.elapsed() < ms) {
             while (sock->canReadLine()) {
-                const QJsonObject obj =
-                    QJsonDocument::fromJson(sock->readLine()).object();
+                const QJsonObject obj = QJsonDocument::fromJson(sock->readLine()).object();
                 if (obj.value(QLatin1String("command")).toString() == wantCommand)
                     return obj;
             }
@@ -60,13 +59,12 @@ class ChatroomTests : public QObject
 
     //! Logs a socket in; returns false (and fills \p tokenOut empty)
     //! when the login fails - safe to QVERIFY from void test bodies.
-    bool login(QTcpSocket *sock, const QString &user, const QString &pass,
-               QString &tokenOut)
+    bool login(QTcpSocket *sock, const QString &user, const QString &pass, QString &tokenOut)
     {
-        const QJsonObject reply = roundTrip(sock, QJsonObject{
-            {QStringLiteral("command"), QStringLiteral("login")},
-            {QStringLiteral("username"), user},
-            {QStringLiteral("password"), pass}});
+        const QJsonObject reply =
+            roundTrip(sock, QJsonObject{{QStringLiteral("command"), QStringLiteral("login")},
+                                        {QStringLiteral("username"), user},
+                                        {QStringLiteral("password"), pass}});
         if (!reply.value(QLatin1String("success")).toBool()) {
             tokenOut.clear();
             return false;
@@ -117,8 +115,7 @@ class ChatroomTests : public QObject
         return true;
     }
 
-    QJsonObject sendChat(QTcpSocket *sock, const QString &token, int orderId,
-                         const QString &text)
+    QJsonObject sendChat(QTcpSocket *sock, const QString &token, int orderId, const QString &text)
     {
         QJsonObject req;
         req[QLatin1String("command")] = QLatin1String("send_chat_message");
@@ -150,8 +147,7 @@ private slots:
         orderData[QLatin1String("customer_id")] = m_customerId;
         orderData[QLatin1String("total_price")] = 180000.0;
         orderData[QLatin1String("status")] = OrderStatus::Pending;
-        orderData[QLatin1String("created_at")] =
-            QDateTime::currentDateTime().toString(Qt::ISODate);
+        orderData[QLatin1String("created_at")] = QDateTime::currentDateTime().toString(Qt::ISODate);
         m_orderId = db.createNewOrder(orderData);
         QVERIFY(m_orderId > 0);
 
@@ -175,14 +171,11 @@ private slots:
         customer.connectToHost(QHostAddress::LocalHost, m_port);
         QVERIFY(customer.waitForConnected(3000));
         QString token;
-        QVERIFY(login(&customer, QStringLiteral("demo_customer"),
-                      QStringLiteral("123456"), token));
+        QVERIFY(login(&customer, QStringLiteral("demo_customer"), QStringLiteral("123456"), token));
 
-        const QJsonObject reply = sendChat(&customer, token, 99999,
-                                           QStringLiteral("سلام"));
+        const QJsonObject reply = sendChat(&customer, token, 99999, QStringLiteral("سلام"));
         QCOMPARE(reply.value(QLatin1String("success")).toBool(), false);
-        QCOMPARE(reply.value(QLatin1String("error")).toString(),
-                 QStringLiteral("order_not_found"));
+        QCOMPARE(reply.value(QLatin1String("error")).toString(), QStringLiteral("order_not_found"));
     }
 
     //! The kitchen next door is not a party of the kebab order and must
@@ -197,43 +190,39 @@ private slots:
         QVERIFY(kebab.waitForConnected(3000));
         QVERIFY(burger.waitForConnected(3000));
         QString customerToken;
-        QVERIFY(login(&customer, QStringLiteral("demo_customer"),
-                      QStringLiteral("123456"), customerToken));
+        QVERIFY(login(&customer, QStringLiteral("demo_customer"), QStringLiteral("123456"),
+                      customerToken));
         QString kebabToken;
-        QVERIFY(login(&kebab, QStringLiteral("kebab_hafez"),
-                      QStringLiteral("123456"), kebabToken));
+        QVERIFY(login(&kebab, QStringLiteral("kebab_hafez"), QStringLiteral("123456"), kebabToken));
         QString burgerToken;
-        QVERIFY(login(&burger, QStringLiteral("burger_bam"),
-                      QStringLiteral("123456"), burgerToken));
+        QVERIFY(
+            login(&burger, QStringLiteral("burger_bam"), QStringLiteral("123456"), burgerToken));
         drain(&customer);
         drain(&kebab);
         drain(&burger);
 
         // Speaking: burger_bam is neither the buyer nor the kitchen.
-        const QJsonObject refused = sendChat(&burger, burgerToken, m_orderId,
-                                             QStringLiteral("سلام، من مزاحمم"));
+        const QJsonObject refused =
+            sendChat(&burger, burgerToken, m_orderId, QStringLiteral("سلام، من مزاحمم"));
         QCOMPARE(refused.value(QLatin1String("success")).toBool(), false);
-        QCOMPARE(refused.value(QLatin1String("error")).toString(),
-                 QStringLiteral("forbidden"));
+        QCOMPARE(refused.value(QLatin1String("error")).toString(), QStringLiteral("forbidden"));
 
         // Listening: the customer's message must reach the kitchen and
         // nobody else.
-        const QJsonObject sent = sendChat(&customer, customerToken, m_orderId,
-                                          QStringLiteral("سلام، سفارشم کجاست؟"));
+        const QJsonObject sent =
+            sendChat(&customer, customerToken, m_orderId, QStringLiteral("سلام، سفارشم کجاست؟"));
         QCOMPARE(sent.value(QLatin1String("success")).toBool(), true);
 
-        const QJsonObject heard = waitForNotification(
-            &kebab, QLatin1String("new_chat_message_notification"));
+        const QJsonObject heard =
+            waitForNotification(&kebab, QLatin1String("new_chat_message_notification"));
         QVERIFY(!heard.isEmpty());
         const QJsonObject data = heard.value(QLatin1String("data")).toObject();
         QCOMPARE(data.value(QLatin1String("order_id")).toInt(), m_orderId);
-        QCOMPARE(data.value(QLatin1String("sender")).toString(),
-                 QStringLiteral("demo_customer"));
+        QCOMPARE(data.value(QLatin1String("sender")).toString(), QStringLiteral("demo_customer"));
         QCOMPARE(data.value(QLatin1String("message_text")).toString(),
                  QStringLiteral("سلام، سفارشم کجاست؟"));
 
-        QVERIFY(nothingArrives(&burger,
-                               QLatin1String("new_chat_message_notification")));
+        QVERIFY(nothingArrives(&burger, QLatin1String("new_chat_message_notification")));
     }
 
     //! The "sender" field of the request is ignored: the server names
@@ -247,11 +236,10 @@ private slots:
         QVERIFY(customer.waitForConnected(3000));
         QVERIFY(kebab.waitForConnected(3000));
         QString token;
-        QVERIFY(login(&customer, QStringLiteral("demo_customer"),
-                      QStringLiteral("123456"), token));
+        QVERIFY(login(&customer, QStringLiteral("demo_customer"), QStringLiteral("123456"), token));
         QString kebabTokenUnused;
-        QVERIFY(login(&kebab, QStringLiteral("kebab_hafez"),
-                      QStringLiteral("123456"), kebabTokenUnused));
+        QVERIFY(login(&kebab, QStringLiteral("kebab_hafez"), QStringLiteral("123456"),
+                      kebabTokenUnused));
         drain(&customer);
         drain(&kebab);
 
@@ -264,12 +252,12 @@ private slots:
         const QJsonObject reply = roundTrip(&customer, spoofed);
         QCOMPARE(reply.value(QLatin1String("success")).toBool(), true);
 
-        const QJsonObject heard = waitForNotification(
-            &kebab, QLatin1String("new_chat_message_notification"));
+        const QJsonObject heard =
+            waitForNotification(&kebab, QLatin1String("new_chat_message_notification"));
         QVERIFY(!heard.isEmpty());
-        QCOMPARE(heard.value(QLatin1String("data")).toObject()
-                     .value(QLatin1String("sender")).toString(),
-                 QStringLiteral("demo_customer"));
+        QCOMPARE(
+            heard.value(QLatin1String("data")).toObject().value(QLatin1String("sender")).toString(),
+            QStringLiteral("demo_customer"));
     }
 
     //! The new-order announcement is checked against the database row
@@ -285,14 +273,14 @@ private slots:
         QVERIFY(kebab.waitForConnected(3000));
         QVERIFY(burger.waitForConnected(3000));
         QString customerToken;
-        QVERIFY(login(&customer, QStringLiteral("demo_customer"),
-                      QStringLiteral("123456"), customerToken));
+        QVERIFY(login(&customer, QStringLiteral("demo_customer"), QStringLiteral("123456"),
+                      customerToken));
         QString burgerToken;
-        QVERIFY(login(&burger, QStringLiteral("burger_bam"),
-                      QStringLiteral("123456"), burgerToken));
+        QVERIFY(
+            login(&burger, QStringLiteral("burger_bam"), QStringLiteral("123456"), burgerToken));
         QString kebabTokenUnused;
-        QVERIFY(login(&kebab, QStringLiteral("kebab_hafez"),
-                      QStringLiteral("123456"), kebabTokenUnused));
+        QVERIFY(login(&kebab, QStringLiteral("kebab_hafez"), QStringLiteral("123456"),
+                      kebabTokenUnused));
         drain(&customer);
         drain(&kebab);
         drain(&burger);
@@ -304,8 +292,7 @@ private slots:
         bogus[QLatin1String("token")] = customerToken;
         QJsonObject reply = roundTrip(&customer, bogus);
         QCOMPARE(reply.value(QLatin1String("success")).toBool(), false);
-        QCOMPARE(reply.value(QLatin1String("error")).toString(),
-                 QStringLiteral("order_not_found"));
+        QCOMPARE(reply.value(QLatin1String("error")).toString(), QStringLiteral("order_not_found"));
 
         // Another kitchen cannot announce the kebab order either.
         QJsonObject hijack;
@@ -314,8 +301,7 @@ private slots:
         hijack[QLatin1String("token")] = burgerToken;
         reply = roundTrip(&burger, hijack);
         QCOMPARE(reply.value(QLatin1String("success")).toBool(), false);
-        QCOMPARE(reply.value(QLatin1String("error")).toString(),
-                 QStringLiteral("forbidden"));
+        QCOMPARE(reply.value(QLatin1String("error")).toString(), QStringLiteral("forbidden"));
 
         // The buyer announces it: success, and the kitchen gets the push
         // with the database's numbers (180000), not the caller's.
@@ -328,15 +314,14 @@ private slots:
         reply = roundTrip(&customer, announce);
         QCOMPARE(reply.value(QLatin1String("success")).toBool(), true);
 
-        const QJsonObject note = waitForNotification(
-            &kebab, QLatin1String("new_order_notification"));
+        const QJsonObject note =
+            waitForNotification(&kebab, QLatin1String("new_order_notification"));
         QVERIFY(!note.isEmpty());
         const QJsonObject data = note.value(QLatin1String("data")).toObject();
         QCOMPARE(data.value(QLatin1String("order_id")).toInt(), m_orderId);
         QCOMPARE(data.value(QLatin1String("restaurant_id")).toInt(), m_kebabId);
         QCOMPARE(data.value(QLatin1String("total_price")).toDouble(), 180000.0);
-        QCOMPARE(data.value(QLatin1String("customer")).toString(),
-                 QStringLiteral("demo_customer"));
+        QCOMPARE(data.value(QLatin1String("customer")).toString(), QStringLiteral("demo_customer"));
 
         QVERIFY(nothingArrives(&burger, QLatin1String("new_order_notification")));
     }
@@ -354,55 +339,54 @@ private slots:
         QVERIFY(kebab.waitForConnected(3000));
         QVERIFY(burger.waitForConnected(3000));
         QString customerToken;
-        QVERIFY(login(&customer, QStringLiteral("demo_customer"),
-                      QStringLiteral("123456"), customerToken));
+        QVERIFY(login(&customer, QStringLiteral("demo_customer"), QStringLiteral("123456"),
+                      customerToken));
         QString kebabToken;
-        QVERIFY(login(&kebab, QStringLiteral("kebab_hafez"),
-                      QStringLiteral("123456"), kebabToken));
+        QVERIFY(login(&kebab, QStringLiteral("kebab_hafez"), QStringLiteral("123456"), kebabToken));
         QString burgerTokenUnused;
-        QVERIFY(login(&burger, QStringLiteral("burger_bam"),
-                      QStringLiteral("123456"), burgerTokenUnused));
+        QVERIFY(login(&burger, QStringLiteral("burger_bam"), QStringLiteral("123456"),
+                      burgerTokenUnused));
         drain(&customer);
         drain(&kebab);
         drain(&burger);
 
         // Kitchen confirms the order.
-        const QJsonObject confirm = roundTrip(&kebab, QJsonObject{
-            {QStringLiteral("command"), QStringLiteral("update_order_status")},
-            {QStringLiteral("order_id"), m_orderId},
-            {QStringLiteral("new_status"), OrderStatus::Confirmed},
-            {QStringLiteral("token"), kebabToken}});
+        const QJsonObject confirm = roundTrip(
+            &kebab, QJsonObject{{QStringLiteral("command"), QStringLiteral("update_order_status")},
+                                {QStringLiteral("order_id"), m_orderId},
+                                {QStringLiteral("new_status"), OrderStatus::Confirmed},
+                                {QStringLiteral("token"), kebabToken}});
         QCOMPARE(confirm.value(QLatin1String("success")).toBool(), true);
 
-        const QJsonObject seen = waitForNotification(
-            &customer, QLatin1String("order_status_update_notification"));
+        const QJsonObject seen =
+            waitForNotification(&customer, QLatin1String("order_status_update_notification"));
         QVERIFY(!seen.isEmpty());
         const QJsonObject data = seen.value(QLatin1String("data")).toObject();
         QCOMPARE(data.value(QLatin1String("order_id")).toInt(), m_orderId);
-        QCOMPARE(data.value(QLatin1String("new_status")).toString(),
-                 OrderStatus::Confirmed);
+        QCOMPARE(data.value(QLatin1String("new_status")).toString(), OrderStatus::Confirmed);
 
-        QVERIFY(nothingArrives(&burger,
-                               QLatin1String("order_status_update_notification")));
+        QVERIFY(nothingArrives(&burger, QLatin1String("order_status_update_notification")));
 
         // Customer confirms receipt; the kitchen hears about it.
         drain(&customer);
         drain(&kebab);
-        const QJsonObject deliver = roundTrip(&customer, QJsonObject{
-            {QStringLiteral("command"), QStringLiteral("update_order_status")},
-            {QStringLiteral("order_id"), m_orderId},
-            {QStringLiteral("new_status"), OrderStatus::Delivered},
-            {QStringLiteral("token"), customerToken}});
+        const QJsonObject deliver = roundTrip(
+            &customer,
+            QJsonObject{{QStringLiteral("command"), QStringLiteral("update_order_status")},
+                        {QStringLiteral("order_id"), m_orderId},
+                        {QStringLiteral("new_status"), OrderStatus::Delivered},
+                        {QStringLiteral("token"), customerToken}});
         QCOMPARE(deliver.value(QLatin1String("success")).toBool(), true);
 
-        const QJsonObject back = waitForNotification(
-            &kebab, QLatin1String("order_status_update_notification"));
+        const QJsonObject back =
+            waitForNotification(&kebab, QLatin1String("order_status_update_notification"));
         QVERIFY(!back.isEmpty());
-        QCOMPARE(back.value(QLatin1String("data")).toObject()
-                     .value(QLatin1String("new_status")).toString(),
+        QCOMPARE(back.value(QLatin1String("data"))
+                     .toObject()
+                     .value(QLatin1String("new_status"))
+                     .toString(),
                  OrderStatus::Delivered);
-        QVERIFY(nothingArrives(&burger,
-                               QLatin1String("order_status_update_notification")));
+        QVERIFY(nothingArrives(&burger, QLatin1String("order_status_update_notification")));
     }
 };
 

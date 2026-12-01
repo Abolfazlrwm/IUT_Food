@@ -27,8 +27,8 @@ inline int weekdayOf(const QDate &date)
 
 inline QStringList dayNames()
 {
-    return {QStringLiteral("شنبه"), QStringLiteral("یکشنبه"),
-            QStringLiteral("دوشنبه"), QStringLiteral("سه‌شنبه"),
+    return {QStringLiteral("شنبه"),     QStringLiteral("یکشنبه"),
+            QStringLiteral("دوشنبه"),   QStringLiteral("سه‌شنبه"),
             QStringLiteral("چهارشنبه"), QStringLiteral("پنجشنبه"),
             QStringLiteral("جمعه")};
 }
@@ -36,8 +36,7 @@ inline QStringList dayNames()
 inline QString dayName(int weekday)
 {
     const QStringList names = dayNames();
-    return (weekday >= 0 && weekday < names.size()) ? names.at(weekday)
-                                                    : QString();
+    return (weekday >= 0 && weekday < names.size()) ? names.at(weekday) : QString();
 }
 
 } // namespace MealPlan

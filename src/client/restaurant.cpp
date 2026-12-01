@@ -24,8 +24,8 @@ Restaurant::~Restaurant()
 
 bool Restaurant::saveProfileToDB()
 {
-    return DataBaseHandler::instance().updateRestaurantDetails(
-        id, getName(), m_type, m_location, m_priceRange);
+    return DataBaseHandler::instance().updateRestaurantDetails(id, getName(), m_type, m_location,
+                                                               m_priceRange);
 }
 
 bool Restaurant::addFood(const QString &name, double price, const QString &description)
@@ -50,7 +50,8 @@ bool Restaurant::addFood(const QString &name, double price, const QString &descr
 bool Restaurant::updateFood(int foodId, const QString &name, double price,
                             const QString &description)
 {
-    const bool success = DataBaseHandler::instance().updateFoodItem(foodId, name, price, description);
+    const bool success =
+        DataBaseHandler::instance().updateFoodItem(foodId, name, price, description);
     if (success)
         loadMenuFromDB();
     return success;

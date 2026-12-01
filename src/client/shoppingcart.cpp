@@ -11,7 +11,9 @@ ShoppingCart *ShoppingCart::getInstance()
     return instance;
 }
 
-ShoppingCart::ShoppingCart(QObject *parent) : QObject(parent) {}
+ShoppingCart::ShoppingCart(QObject *parent) : QObject(parent)
+{
+}
 
 void ShoppingCart::addItem(const QJsonObject &foodData, int quantity)
 {

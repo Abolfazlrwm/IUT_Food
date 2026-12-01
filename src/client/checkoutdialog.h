@@ -8,7 +8,9 @@ class QCheckBox;
 class ShoppingCart;
 class DataBaseHandler;
 
-namespace Ui { class CheckoutDialog; }
+namespace Ui {
+class CheckoutDialog;
+}
 
 /*!
  * Modal order summary shown right before the payment is confirmed.

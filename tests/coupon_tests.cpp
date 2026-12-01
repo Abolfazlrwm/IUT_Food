@@ -22,26 +22,26 @@ private slots:
     void creationGuards()
     {
         auto &db = DataBaseHandler::instance();
-        QVERIFY(db.createCoupon(QStringLiteral("P20"), QStringLiteral("percent"), 20.0,
-                                100'000.0, QString(), 5));
-        QVERIFY(!db.createCoupon(QString(), QStringLiteral("percent"), 10.0, 0.0,
-                                 QString(), 0));                              // no code
-        QVERIFY(!db.createCoupon(QStringLiteral("   "), QStringLiteral("percent"),
-                                 10.0, 0.0, QString(), 0));
-        QVERIFY(!db.createCoupon(QStringLiteral("Z"), QStringLiteral("percent"),
-                                 0.0, 0.0, QString(), 0));  // no value
-        QVERIFY(!db.createCoupon(QStringLiteral("Z"), QStringLiteral("percent"),
-                                 101.0, 0.0, QString(), 0)); // >100%
-        QVERIFY(!db.createCoupon(QStringLiteral("Z"), QStringLiteral("weird"),
-                                 10.0, 0.0, QString(), 0));    // bad kind
+        QVERIFY(db.createCoupon(QStringLiteral("P20"), QStringLiteral("percent"), 20.0, 100'000.0,
+                                QString(), 5));
+        QVERIFY(!db.createCoupon(QString(), QStringLiteral("percent"), 10.0, 0.0, QString(),
+                                 0)); // no code
+        QVERIFY(!db.createCoupon(QStringLiteral("   "), QStringLiteral("percent"), 10.0, 0.0,
+                                 QString(), 0));
+        QVERIFY(!db.createCoupon(QStringLiteral("Z"), QStringLiteral("percent"), 0.0, 0.0,
+                                 QString(), 0)); // no value
+        QVERIFY(!db.createCoupon(QStringLiteral("Z"), QStringLiteral("percent"), 101.0, 0.0,
+                                 QString(), 0)); // >100%
+        QVERIFY(!db.createCoupon(QStringLiteral("Z"), QStringLiteral("weird"), 10.0, 0.0, QString(),
+                                 0)); // bad kind
     }
 
     //! Codes are trimmed and upper-cased, so the client can send any case.
     void codeIsNormalized()
     {
         auto &db = DataBaseHandler::instance();
-        QVERIFY(db.createCoupon(QStringLiteral("  mixedcase  "), QStringLiteral("percent"),
-                                10.0, 0.0, QString(), 0));
+        QVERIFY(db.createCoupon(QStringLiteral("  mixedcase  "), QStringLiteral("percent"), 10.0,
+                                0.0, QString(), 0));
         const CouponResult r = db.validateCoupon(QStringLiteral("MixedCase"), 50'000.0);
         QVERIFY(r.ok);
         QCOMPARE(r.discount, 5'000.0);
@@ -50,14 +50,14 @@ private slots:
     void percentAndAmountMath()
     {
         auto &db = DataBaseHandler::instance();
-        QVERIFY(db.createCoupon(QStringLiteral("CPCT"), QStringLiteral("percent"), 25.0,
-                                0.0, QString(), 0));
+        QVERIFY(db.createCoupon(QStringLiteral("CPCT"), QStringLiteral("percent"), 25.0, 0.0,
+                                QString(), 0));
         const CouponResult pct = db.validateCoupon(QStringLiteral("CPCT"), 80'000.0);
         QVERIFY(pct.ok);
         QCOMPARE(pct.discount, 20'000.0);
 
-        QVERIFY(db.createCoupon(QStringLiteral("CAMT"), QStringLiteral("amount"), 15'000.0,
-                                0.0, QString(), 0));
+        QVERIFY(db.createCoupon(QStringLiteral("CAMT"), QStringLiteral("amount"), 15'000.0, 0.0,
+                                QString(), 0));
         const CouponResult amt = db.validateCoupon(QStringLiteral("CAMT"), 80'000.0);
         QVERIFY(amt.ok);
         QCOMPARE(amt.discount, 15'000.0);
@@ -80,8 +80,8 @@ private slots:
     void inactiveCouponIsRejected()
     {
         auto &db = DataBaseHandler::instance();
-        QVERIFY(db.createCoupon(QStringLiteral("SLEEP"), QStringLiteral("percent"), 30.0,
-                                0.0, QString(), 0));
+        QVERIFY(db.createCoupon(QStringLiteral("SLEEP"), QStringLiteral("percent"), 30.0, 0.0,
+                                QString(), 0));
         const int id = db.findCouponId(QStringLiteral("SLEEP"));
         QVERIFY(id > 0);
         QVERIFY(db.setCouponActive(id, false));
@@ -94,8 +94,8 @@ private slots:
     void expiredCouponIsRejected()
     {
         auto &db = DataBaseHandler::instance();
-        QVERIFY(db.createCoupon(QStringLiteral("OLDY"), QStringLiteral("percent"), 50.0,
-                                0.0, QStringLiteral("2000-01-01 00:00:00"), 0));
+        QVERIFY(db.createCoupon(QStringLiteral("OLDY"), QStringLiteral("percent"), 50.0, 0.0,
+                                QStringLiteral("2000-01-01 00:00:00"), 0));
         QVERIFY(!db.validateCoupon(QStringLiteral("OLDY"), 50'000.0).ok);
     }
 
@@ -113,14 +113,14 @@ private slots:
     void usageLimitIsTracked()
     {
         auto &db = DataBaseHandler::instance();
-        QVERIFY(db.createCoupon(QStringLiteral("ONCE"), QStringLiteral("percent"), 10.0,
-                                0.0, QString(), 1));
+        QVERIFY(db.createCoupon(QStringLiteral("ONCE"), QStringLiteral("percent"), 10.0, 0.0,
+                                QString(), 1));
         const int id = db.findCouponId(QStringLiteral("ONCE"));
         QVERIFY(id > 0);
 
         QVERIFY(db.validateCoupon(QStringLiteral("ONCE"), 10'000.0).ok);
         QVERIFY(db.consumeCoupon(id));
-        QVERIFY(!db.consumeCoupon(id));           // second use denied
+        QVERIFY(!db.consumeCoupon(id)); // second use denied
         QVERIFY(!db.validateCoupon(QStringLiteral("ONCE"), 10'000.0).ok);
     }
 };

@@ -35,13 +35,17 @@ inline ReservationCheck validateReservation(const QDateTime &now, const QString 
     }
 
     if (when < now.addSecs(minLeadMinutes * 60)) {
-        check.message = QStringLiteral("رزرو باید دست‌کم %1 دقیقه بعد از الآن باشد.")
-                            .arg(minLeadMinutes);
+        check.message =
+            QStringLiteral(
+                "رزرو باید دست‌کم %1 دقیقه بعد از الآن باشد.")
+                .arg(minLeadMinutes);
         return check;
     }
     if (when > now.addDays(horizonDays)) {
-        check.message = QStringLiteral("رزرو بیشتر از %1 روز آینده امکان‌پذیر نیست.")
-                            .arg(horizonDays);
+        check.message =
+            QStringLiteral(
+                "رزرو بیشتر از %1 روز آینده امکان‌پذیر نیست.")
+                .arg(horizonDays);
         return check;
     }
 

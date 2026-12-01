@@ -8,7 +8,9 @@ class AdminPanel;
 class RestaurantWindow;
 class Restaurant;
 
-namespace Ui { class MainWindow; }
+namespace Ui {
+class MainWindow;
+}
 
 //! Entry launcher: routes to the customer area, the restaurant dashboard
 //! or the networked admin panel.

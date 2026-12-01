@@ -19,8 +19,7 @@
 class RateLimiter
 {
 public:
-    explicit RateLimiter(int burst = 60, double refillPerSecond = 25.0)
-        : m_tokens(burst)
+    explicit RateLimiter(int burst = 60, double refillPerSecond = 25.0) : m_tokens(burst)
     {
         Q_ASSERT(burst > 0);
         Q_ASSERT(refillPerSecond > 0.0);
@@ -38,8 +37,7 @@ public:
             m_lastMs = nowMs;
         } else if (nowMs > m_lastMs) {
             // Refill the bucket, capped at its burst size.
-            m_tokens = qMin(double(m_burst),
-                            m_tokens + double(nowMs - m_lastMs) * m_refillPerMs);
+            m_tokens = qMin(double(m_burst), m_tokens + double(nowMs - m_lastMs) * m_refillPerMs);
             m_lastMs = nowMs;
         }
         if (m_tokens >= 1.0) {

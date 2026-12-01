@@ -27,16 +27,10 @@ class LoggerTests : public QObject
 
     QTemporaryDir m_dir;
 
-    QString logPath() const
-    {
-        return m_dir.filePath(QStringLiteral("server.log"));
-    }
+    QString logPath() const { return m_dir.filePath(QStringLiteral("server.log")); }
 
 private slots:
-    void initTestCase()
-    {
-        QVERIFY(m_dir.isValid());
-    }
+    void initTestCase() { QVERIFY(m_dir.isValid()); }
 
     //! A configured minimum level silences everything quieter, while
     //! warning and error always reach the file.
@@ -70,13 +64,13 @@ private slots:
         for (int i = 0; i < 20; ++i)
             LOG_INFO("bench", QStringLiteral("request get_menu_items 1.234ms #%1").arg(i));
 
-        QVERIFY(QFile::exists(path));                  // active file, fresh
-        QVERIFY(QFile::exists(path + ".1"));           // first generation
-        QVERIFY(QFile::exists(path + ".2"));           // second generation
-        QVERIFY(!QFile::exists(path + ".3"));          // bounded by keepFiles
+        QVERIFY(QFile::exists(path));         // active file, fresh
+        QVERIFY(QFile::exists(path + ".1"));  // first generation
+        QVERIFY(QFile::exists(path + ".2"));  // second generation
+        QVERIFY(!QFile::exists(path + ".3")); // bounded by keepFiles
 
         const QString active = readAll(path);
-        QVERIFY(active.contains("#19"));               // newest line survives
+        QVERIFY(active.contains("#19")); // newest line survives
         QVERIFY(!QFile::exists(path + ".3"));
     }
 
@@ -97,16 +91,11 @@ private slots:
     //! server).
     void levelParsing()
     {
-        QCOMPARE(Logger::levelFromString(QStringLiteral("debug")),
-                 Logger::Level::Debug);
-        QCOMPARE(Logger::levelFromString(QStringLiteral("INFO")),
-                 Logger::Level::Info);
-        QCOMPARE(Logger::levelFromString(QStringLiteral("warn")),
-                 Logger::Level::Warning);
-        QCOMPARE(Logger::levelFromString(QStringLiteral("error")),
-                 Logger::Level::Error);
-        QCOMPARE(Logger::levelFromString(QStringLiteral("nonsense")),
-                 Logger::Level::Info);
+        QCOMPARE(Logger::levelFromString(QStringLiteral("debug")), Logger::Level::Debug);
+        QCOMPARE(Logger::levelFromString(QStringLiteral("INFO")), Logger::Level::Info);
+        QCOMPARE(Logger::levelFromString(QStringLiteral("warn")), Logger::Level::Warning);
+        QCOMPARE(Logger::levelFromString(QStringLiteral("error")), Logger::Level::Error);
+        QCOMPARE(Logger::levelFromString(QStringLiteral("nonsense")), Logger::Level::Info);
     }
 };
 

@@ -71,10 +71,10 @@ private slots:
         // Truncated / tampered digest
         const QString stored = PasswordHasher::hash(QStringLiteral("pw"));
         const QStringList parts = stored.split(QLatin1Char('$'));
-        QVERIFY(!PasswordHasher::verify(
-            QStringLiteral("pw"),
-            parts.at(0) + QLatin1Char('$') + parts.at(1) + QLatin1Char('$')
-                + parts.at(2) + QLatin1Char('$') + QStringLiteral("AAAAAAAAAAAAAAAAAAAAAA==")));
+        QVERIFY(!PasswordHasher::verify(QStringLiteral("pw"),
+                                        parts.at(0) + QLatin1Char('$') + parts.at(1) +
+                                            QLatin1Char('$') + parts.at(2) + QLatin1Char('$') +
+                                            QStringLiteral("AAAAAAAAAAAAAAAAAAAAAA==")));
     }
 
     void legacySha256Vector()

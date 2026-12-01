@@ -16,13 +16,11 @@ private slots:
     //! Excel re-saves), so the output stays diff-friendly.
     void plainFieldsStayBare()
     {
-        QCOMPARE(CsvWriter::escapeField(QStringLiteral("سلام")),
-                 QStringLiteral("سلام"));
+        QCOMPARE(CsvWriter::escapeField(QStringLiteral("سلام")), QStringLiteral("سلام"));
         QCOMPARE(CsvWriter::escapeField(QStringLiteral("pizza_margherita")),
                  QStringLiteral("pizza_margherita"));
         QCOMPARE(CsvWriter::escapeField(QString()), QString());
-        QCOMPARE(CsvWriter::escapeField(QStringLiteral("1234.50")),
-                 QStringLiteral("1234.50"));
+        QCOMPARE(CsvWriter::escapeField(QStringLiteral("1234.50")), QStringLiteral("1234.50"));
     }
 
     //! Comma, quote and newline each force quoting; embedded quotes
@@ -30,18 +28,15 @@ private slots:
     //! corrupts row boundaries in naive writers.
     void quotingRules()
     {
-        QCOMPARE(CsvWriter::escapeField(QStringLiteral("a,b")),
-                 QStringLiteral("\"a,b\""));
+        QCOMPARE(CsvWriter::escapeField(QStringLiteral("a,b")), QStringLiteral("\"a,b\""));
         QCOMPARE(CsvWriter::escapeField(QStringLiteral("he said \"hi\"")),
                  QStringLiteral("\"he said \"\"hi\"\"\""));
         QCOMPARE(CsvWriter::escapeField(QStringLiteral("line1\nline2")),
                  QStringLiteral("\"line1\nline2\""));
-        QCOMPARE(CsvWriter::escapeField(QStringLiteral("cr\rin")),
-                 QStringLiteral("\"cr\rin\""));
+        QCOMPARE(CsvWriter::escapeField(QStringLiteral("cr\rin")), QStringLiteral("\"cr\rin\""));
         // Quote-only quoting: a field that merely contains a quote still
         // must be wrapped, not just have its quote doubled.
-        QCOMPARE(CsvWriter::escapeField(QStringLiteral("x\"y")),
-                 QStringLiteral("\"x\"\"y\""));
+        QCOMPARE(CsvWriter::escapeField(QStringLiteral("x\"y")), QStringLiteral("\"x\"\"y\""));
     }
 
     //! The table rendering: BOM first, CRLF between rows and a trailing
@@ -76,10 +71,8 @@ private slots:
     void noBomVariant()
     {
         const QStringList header = {QStringLiteral("a")};
-        const QString withBom =
-            CsvWriter::tableToCsv(header, {}, true);
-        const QString withoutBom =
-            CsvWriter::tableToCsv(header, {}, false);
+        const QString withBom = CsvWriter::tableToCsv(header, {}, true);
+        const QString withoutBom = CsvWriter::tableToCsv(header, {}, false);
         // NOTE: the needle must be U+FEFF as a character.  A needle built
         // by QString::fromUtf8("\xEF\xBB\xBF") comes back EMPTY (Qt 6's
         // decoder drops the BOM), and an empty prefix matches everything.

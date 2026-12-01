@@ -31,8 +31,7 @@ private slots:
     void onSave();
 
 private:
-    MealPlanDialog(int restaurantId, bool editable, const QString &restaurantName,
-                   QWidget *parent);
+    MealPlanDialog(int restaurantId, bool editable, const QString &restaurantName, QWidget *parent);
     void buildGrid();
     void loadPlan();
 

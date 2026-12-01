@@ -36,8 +36,7 @@ public:
     }
 
     //! Empty \p filePath disables the trail (events are dropped).
-    void configure(const QString &filePath,
-                   qint64 rotateBytes = 5 * 1024 * 1024, int keepFiles = 3)
+    void configure(const QString &filePath, qint64 rotateBytes = 5 * 1024 * 1024, int keepFiles = 3)
     {
         QMutexLocker lock(&m_mutex);
         m_maxBytes = qMax<qint64>(256, rotateBytes); // guard rail for tests
@@ -49,19 +48,18 @@ public:
     //! (login_ok, wallet_topup, ...), \p actor the acting username (or
     //! the peer address when no session exists), \p extra optional
     //! structured context (amounts, ids, the peer address).
-    void event(const QString &kind, const QString &actor,
-               const QJsonObject &extra = {})
+    void event(const QString &kind, const QString &actor, const QJsonObject &extra = {})
     {
         QJsonObject record;
-        record[QLatin1String("ts")] = QDateTime::currentDateTime().toString(
-            QStringLiteral("yyyy-MM-dd hh:mm:ss.zzz"));
+        record[QLatin1String("ts")] =
+            QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd hh:mm:ss.zzz"));
         record[QLatin1String("kind")] = kind;
         record[QLatin1String("actor")] = actor;
         if (!extra.isEmpty())
             record[QLatin1String("extra")] = extra;
 
-        const QString line = QString::fromUtf8(
-            QJsonDocument(record).toJson(QJsonDocument::Compact));
+        const QString line =
+            QString::fromUtf8(QJsonDocument(record).toJson(QJsonDocument::Compact));
         QMutexLocker lock(&m_mutex);
         if (!m_file.isOpen())
             return; // disabled or unwritable: drop quietly
@@ -93,8 +91,7 @@ private:
         if (filePath.isEmpty())
             return; // disabled mode
         QDir().mkpath(QFileInfo(filePath).absolutePath());
-        if (!m_file.open(QIODevice::WriteOnly | QIODevice::Append
-                         | QIODevice::Text))
+        if (!m_file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text))
             return; // unwritable path: stay disabled instead of dying
         m_stream.setDevice(&m_file);
     }
@@ -125,7 +122,6 @@ private:
 };
 
 //! Short call-site helper: AUDIT("login_ok", user, {{"ip", ip}}).
-#define AUDIT(kind, actor, extra) \
-    AuditLog::instance().event((kind), (actor), (extra))
+#define AUDIT(kind, actor, extra) AuditLog::instance().event((kind), (actor), (extra))
 
 #endif // AUDITLOG_H

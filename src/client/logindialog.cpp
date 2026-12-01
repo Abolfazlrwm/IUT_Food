@@ -20,10 +20,9 @@ LoginDialog::LoginDialog(Mode mode, QWidget *parent)
     buildUi();
 
     setLayoutDirection(Qt::RightToLeft);
-    setWindowTitle(mode == Mode::Customer ? QStringLiteral("ورود مشتری")
-                                          : mode == Mode::Restaurant
-                                                ? QStringLiteral("ورود رستوران")
-                                                : QStringLiteral("ورود مدیر سیستم"));
+    setWindowTitle(mode == Mode::Customer     ? QStringLiteral("ورود مشتری")
+                   : mode == Mode::Restaurant ? QStringLiteral("ورود رستوران")
+                                              : QStringLiteral("ورود مدیر سیستم"));
     setFixedSize(420, mode == Mode::Restaurant ? 615 : 385);
 }
 
@@ -33,11 +32,9 @@ void LoginDialog::buildUi()
     layout->setContentsMargins(24, 24, 24, 24);
     layout->setSpacing(14);
 
-    auto *title = new QLabel(m_mode == Mode::Customer
-                                 ? QStringLiteral("به IUT-Food خوش آمدید")
-                                 : m_mode == Mode::Restaurant
-                                       ? QStringLiteral("پنل مدیریت رستوران")
-                                       : QStringLiteral("پنل مدیریت سیستم"));
+    auto *title = new QLabel(m_mode == Mode::Customer     ? QStringLiteral("به IUT-Food خوش آمدید")
+                             : m_mode == Mode::Restaurant ? QStringLiteral("پنل مدیریت رستوران")
+                                                          : QStringLiteral("پنل مدیریت سیستم"));
     title->setObjectName("titleLabel");
     layout->addWidget(title);
 
@@ -53,7 +50,8 @@ void LoginDialog::buildUi()
     layout->addLayout(form);
 
     // Extra fields only used when creating a new restaurant account.
-    auto *restaurantBox = new QGroupBox(QStringLiteral("اطلاعات رستوران (فقط ثبت‌نام)"));
+    auto *restaurantBox =
+        new QGroupBox(QStringLiteral("اطلاعات رستوران (فقط ثبت‌نام)"));
     auto *restaurantForm = new QFormLayout(restaurantBox);
     restaurantForm->setSpacing(8);
     m_nameEdit = new QLineEdit;
@@ -64,7 +62,8 @@ void LoginDialog::buildUi()
     m_locationCombo = new QComboBox;
     m_locationCombo->addItems({QStringLiteral("منطقه یک"), QStringLiteral("منطقه 2")});
     m_priceCombo = new QComboBox;
-    m_priceCombo->addItems({QStringLiteral("اقتصادی"), QStringLiteral("متوسط"), QStringLiteral("گران")});
+    m_priceCombo->addItems(
+        {QStringLiteral("اقتصادی"), QStringLiteral("متوسط"), QStringLiteral("گران")});
     restaurantForm->addRow(QStringLiteral("نام رستوران:"), m_nameEdit);
     restaurantForm->addRow(QStringLiteral("نوع غذا:"), m_typeCombo);
     restaurantForm->addRow(QStringLiteral("منطقه:"), m_locationCombo);
@@ -80,10 +79,10 @@ void LoginDialog::buildUi()
     auto *connBox = new QGroupBox(QStringLiteral("اتصال به سرور"));
     auto *connForm = new QFormLayout(connBox);
     connForm->setSpacing(8);
-    m_hostEdit = new QLineEdit(settings.value(QStringLiteral("connection/host"),
-                                              QStringLiteral("127.0.0.1")).toString());
-    m_portEdit = new QLineEdit(settings.value(QStringLiteral("connection/port"),
-                                              QStringLiteral("1234")).toString());
+    m_hostEdit = new QLineEdit(
+        settings.value(QStringLiteral("connection/host"), QStringLiteral("127.0.0.1")).toString());
+    m_portEdit = new QLineEdit(
+        settings.value(QStringLiteral("connection/port"), QStringLiteral("1234")).toString());
     m_portEdit->setValidator(new QIntValidator(1, 65535, m_portEdit));
     connForm->addRow(QStringLiteral("آدرس سرور:"), m_hostEdit);
     connForm->addRow(QStringLiteral("درگاه:"), m_portEdit);
@@ -94,7 +93,8 @@ void LoginDialog::buildUi()
     m_tlsTrustCheck = new QCheckBox(QStringLiteral("پذیرش گواهی self-signed (دمو)"));
     // Fail closed by default: accepting arbitrary certificates silently
     // defeats TLS. Demo setups opt in explicitly.
-    m_tlsTrustCheck->setChecked(settings.value(QStringLiteral("connection/tlsTrust"), false).toBool());
+    m_tlsTrustCheck->setChecked(
+        settings.value(QStringLiteral("connection/tlsTrust"), false).toBool());
     m_tlsTrustCheck->setEnabled(m_tlsCheck->isChecked());
     connect(m_tlsCheck, &QCheckBox::toggled, m_tlsTrustCheck, &QWidget::setEnabled);
     auto *tlsRow = new QHBoxLayout;
@@ -114,9 +114,9 @@ void LoginDialog::buildUi()
     m_loginButton = new QPushButton(QStringLiteral("ورود"));
     m_loginButton->setObjectName("primaryButton");
     m_loginButton->setDefault(true);
-    m_registerButton = new QPushButton(m_mode == Mode::Customer
-                                           ? QStringLiteral("ایجاد حساب کاربری")
-                                           : QStringLiteral("ثبت رستوران"));
+    m_registerButton =
+        new QPushButton(m_mode == Mode::Customer ? QStringLiteral("ایجاد حساب کاربری")
+                                                 : QStringLiteral("ثبت رستوران"));
     buttons->addWidget(m_loginButton, 1);
     buttons->addWidget(m_registerButton, 1);
     layout->addLayout(buttons);
@@ -145,15 +145,14 @@ void LoginDialog::onLoginClicked()
     QString role;
     int userId = -1;
     if (!m_db->loginUser(username, password, role, userId)) {
-        m_messageLabel->setText(QStringLiteral("ورود ناموفق بود؛ اطلاعات را بررسی کنید "
-                                               "(یا اگر رستوران تازه ثبت کرده‌اید، منتظر تأیید مدیر بمانید)."));
+        m_messageLabel->setText(QStringLiteral(
+            "ورود ناموفق بود؛ اطلاعات را بررسی کنید "
+            "(یا اگر رستوران تازه ثبت کرده‌اید، منتظر تأیید مدیر بمانید)."));
         return;
     }
-    const QString expectedRole = m_mode == Mode::Customer
-                                     ? QStringLiteral("customer")
-                                     : m_mode == Mode::Restaurant
-                                           ? QStringLiteral("restaurant")
-                                           : QStringLiteral("admin");
+    const QString expectedRole = m_mode == Mode::Customer     ? QStringLiteral("customer")
+                                 : m_mode == Mode::Restaurant ? QStringLiteral("restaurant")
+                                                              : QStringLiteral("admin");
     if (role != expectedRole) {
         m_messageLabel->setText(QStringLiteral("این حساب برای این بخش نیست."));
         return;
@@ -169,10 +168,8 @@ void LoginDialog::onLoginClicked()
     settings.setValue(QStringLiteral("connection/tlsTrust"), m_tlsTrustCheck->isChecked());
 
     NetworkManager &net = NetworkManager::instance();
-    net.connectToServer(m_hostEdit->text().trimmed(),
-                        quint16(m_portEdit->text().toInt()),
-                        m_tlsCheck->isChecked(),
-                        m_tlsTrustCheck->isChecked());
+    net.connectToServer(m_hostEdit->text().trimmed(), quint16(m_portEdit->text().toInt()),
+                        m_tlsCheck->isChecked(), m_tlsTrustCheck->isChecked());
     net.authenticateWith(username, password);
 
     m_userId = userId;
@@ -203,10 +200,8 @@ void LoginDialog::onRegisterClicked()
             m_messageLabel->setText(QStringLiteral("نام رستوران را وارد کنید."));
             return;
         }
-        ok = m_db->registerRestaurant(username, password,
-                                      m_nameEdit->text().trimmed(),
-                                      m_typeCombo->currentText(),
-                                      m_locationCombo->currentText(),
+        ok = m_db->registerRestaurant(username, password, m_nameEdit->text().trimmed(),
+                                      m_typeCombo->currentText(), m_locationCombo->currentText(),
                                       m_priceCombo->currentIndex() + 1);
     }
 
@@ -215,7 +210,9 @@ void LoginDialog::onRegisterClicked()
         return;
     }
 
-    m_messageLabel->setText(m_mode == Mode::Customer
-                                ? QStringLiteral("حساب ساخته شد؛ حالا وارد شوید.")
-                                : QStringLiteral("رستوران ثبت شد؛ پس از تأیید مدیر سیستم می‌توانید وارد شوید."));
+    m_messageLabel->setText(
+        m_mode == Mode::Customer
+            ? QStringLiteral("حساب ساخته شد؛ حالا وارد شوید.")
+            : QStringLiteral(
+                  "رستوران ثبت شد؛ پس از تأیید مدیر سیستم می‌توانید وارد شوید."));
 }

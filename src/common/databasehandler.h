@@ -52,19 +52,17 @@ public:
 
     // ----- users ---------------------------------------------------------
     bool registerUser(const QString &userName, const QString &password, const QString &role);
-    bool registerCustomer(const QString &userName, const QString &password,
-                          const QString &name, const QString &address);
-    bool registerRestaurant(const QString &username, const QString &password,
-                            const QString &name, const QString &type,
-                            const QString &location, int priceRange);
+    bool registerCustomer(const QString &userName, const QString &password, const QString &name,
+                          const QString &address);
+    bool registerRestaurant(const QString &username, const QString &password, const QString &name,
+                            const QString &type, const QString &location, int priceRange);
     QSqlQuery readAllUsers();
     bool deleteUser(int userId);
     bool blockUser(int userId);
     bool unblockUser(int userId);
     bool approveRestaurant(int userId);
     bool disapproveRestaurant(int userId);
-    bool loginUser(const QString &userName, const QString &password,
-                   QString &role, int &userId);
+    bool loginUser(const QString &userName, const QString &password, QString &role, int &userId);
     QString getUserRole(const QString &username);
     QString getUserName(int userId);
     QSqlQuery getUserDetails(int userId);
@@ -77,9 +75,8 @@ public:
                                 const QString &nameFilter = QString(),
                                 const QVector<int> &onlyIds = QVector<int>());
     QSqlQuery readRestaurantDetails(int restaurantId);
-    bool updateRestaurantDetails(int restaurantId, const QString &name,
-                                 const QString &type, const QString &location,
-                                 int priceRange);
+    bool updateRestaurantDetails(int restaurantId, const QString &name, const QString &type,
+                                 const QString &location, int priceRange);
     int getOrderCountForRestaurant(int restaurantId);
     bool validateRestaurant(int restaurantId);
 
@@ -92,10 +89,9 @@ public:
                                    const QVector<int> &onlyIds = QVector<int>());
 
     // ----- menu (foods) ---------------------------------------------------
-    bool addFoodItem(int restaurantId, const QString &name,
-                     double price, const QString &description);
-    bool updateFoodItem(int foodId, const QString &name,
-                        double price, const QString &description);
+    bool addFoodItem(int restaurantId, const QString &name, double price,
+                     const QString &description);
+    bool updateFoodItem(int foodId, const QString &name, double price, const QString &description);
     bool deleteFoodItem(int foodId);
     QVector<FoodItem> getMenuForRestaurant(int restaurantId);
 
@@ -105,7 +101,7 @@ public:
     QSqlQuery getOrdersForCustomer(int customerId);
     QSqlQuery getOrderDetails(int orderId);
     QSqlQuery getOrderItems(int orderId);
-    int createNewOrder(const QJsonObject &orderData);   //!< returns the new row id
+    int createNewOrder(const QJsonObject &orderData); //!< returns the new row id
     bool addOrderItems(int orderId, const QMap<int, CartItem> &items);
     bool updateOrderStatus(int orderId, const QString &newStatus);
 
@@ -117,8 +113,8 @@ public:
     QSqlQuery getWalletTransactions(int userId);
 
     // ----- coupons --------------------------------------------------------
-    bool createCoupon(const QString &code, const QString &kind, double value,
-                      double minOrder, const QString &expiresAt, int maxUses);
+    bool createCoupon(const QString &code, const QString &kind, double value, double minOrder,
+                      const QString &expiresAt, int maxUses);
     bool setCouponActive(int couponId, bool active);
     bool consumeCoupon(int couponId);
     int findCouponId(const QString &code);
@@ -142,8 +138,8 @@ public:
     QVector<int> getFavoriteRestaurantIds(int userId);
 
     // ----- reviews ----------------------------------------------------------
-    bool submitReview(int orderId, int restaurantId, int customerId,
-                      int rating, const QString &comment);
+    bool submitReview(int orderId, int restaurantId, int customerId, int rating,
+                      const QString &comment);
     QSqlQuery getReviews();
 
 private:

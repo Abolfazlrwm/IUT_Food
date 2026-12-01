@@ -9,7 +9,9 @@ class RestaurantModel;
 class QCheckBox;
 class QLineEdit;
 
-namespace Ui { class RestaurantListDialog; }
+namespace Ui {
+class RestaurantListDialog;
+}
 
 //! Search results window.  Shows the restaurants registered on this
 //! machine and merges in any restaurant served by the TCP server.
@@ -18,9 +20,9 @@ class RestaurantListDialog : public QDialog
 {
     Q_OBJECT
 public:
-    explicit RestaurantListDialog(const QString &name, const QString &type,
-                                  const QString &location, DataBaseHandler *dbHandler,
-                                  int userId = -1, QWidget *parent = nullptr);
+    explicit RestaurantListDialog(const QString &name, const QString &type, const QString &location,
+                                  DataBaseHandler *dbHandler, int userId = -1,
+                                  QWidget *parent = nullptr);
     ~RestaurantListDialog() override;
 
 signals:

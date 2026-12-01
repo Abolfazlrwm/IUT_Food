@@ -32,8 +32,7 @@
 
 #include <algorithm>
 
-AdminPanel::AdminPanel(QWidget *parent)
-    : QMainWindow(parent)
+AdminPanel::AdminPanel(QWidget *parent) : QMainWindow(parent)
 {
     setupUI();
     setupConnections();
@@ -71,9 +70,8 @@ AdminPanel::AdminPanel(QWidget *parent)
         ThemeManager::isDark() ? QStringLiteral("تم روشن") : QStringLiteral("تم تاریک"));
     connect(themeAction, &QAction::triggered, this, [this, themeAction]() {
         ThemeManager::toggle();
-        themeAction->setText(ThemeManager::isDark()
-                                 ? QStringLiteral("تم روشن")
-                                 : QStringLiteral("تم تاریک"));
+        themeAction->setText(ThemeManager::isDark() ? QStringLiteral("تم روشن")
+                                                    : QStringLiteral("تم تاریک"));
     });
 }
 
@@ -269,7 +267,8 @@ void AdminPanel::loadCoupons()
 //! rejected requests, auth failures).
 void AdminPanel::loadServerStats()
 {
-    m_network->sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("get_server_stats")}});
+    m_network->sendJson(
+        QJsonObject{{QStringLiteral("command"), QStringLiteral("get_server_stats")}});
 }
 
 //! Builds the "سلامت سرور" tab: a read-only scoreboard of the live
@@ -281,7 +280,8 @@ void AdminPanel::setupServerTab()
     auto *layout = new QVBoxLayout(serverTab);
 
     auto *hint = new QLabel(
-        QStringLiteral("شمارنده‌های زندهٔ سرور — با باز کردن این تب یا دکمهٔ زیر تازه می‌شوند."),
+        QStringLiteral(
+            "شمارنده‌های زندهٔ سرور — با باز کردن این تب یا دکمهٔ زیر تازه می‌شوند."),
         serverTab);
     hint->setAlignment(Qt::AlignCenter);
     layout->addWidget(hint);
@@ -311,9 +311,12 @@ void AdminPanel::setupServerTab()
     form->addRow(QStringLiteral("نشست‌های فعال:"), statSessions);
     form->addRow(QStringLiteral("کل نشست‌های ایجادشده:"), statSessionsTotal);
     form->addRow(QStringLiteral("اتصال‌های پذیرفته‌شده:"), statConnections);
-    form->addRow(QStringLiteral("اتصال‌های رمزگذاری‌شده (TLS):"), statTlsConnections);
-    form->addRow(QStringLiteral("درخواست‌های پاسخ‌داده‌شده:"), statRequestsServed);
-    form->addRow(QStringLiteral("درخواست‌های ردشده (محدودسازی نرخ):"), statRequestsRejected);
+    form->addRow(QStringLiteral("اتصال‌های رمزگذاری‌شده (TLS):"),
+                 statTlsConnections);
+    form->addRow(QStringLiteral("درخواست‌های پاسخ‌داده‌شده:"),
+                 statRequestsServed);
+    form->addRow(QStringLiteral("درخواست‌های ردشده (محدودسازی نرخ):"),
+                 statRequestsRejected);
     form->addRow(QStringLiteral("خطاهای احراز هویت:"), statAuthFailures);
     layout->addLayout(form);
     layout->addStretch();
@@ -328,10 +331,11 @@ void AdminPanel::setupServerTab()
 void AdminPanel::addCoupon()
 {
     bool ok = false;
-    const QString code = QInputDialog::getText(
-        this, QStringLiteral("کد تخفیف جدید"),
-        QStringLiteral("کد (مثلاً NOROOZ1405):"), QLineEdit::Normal, QString(), &ok)
-                             .trimmed().toUpper();
+    const QString code = QInputDialog::getText(this, QStringLiteral("کد تخفیف جدید"),
+                                               QStringLiteral("کد (مثلاً NOROOZ1405):"),
+                                               QLineEdit::Normal, QString(), &ok)
+                             .trimmed()
+                             .toUpper();
     if (!ok || code.isEmpty())
         return;
 
@@ -347,32 +351,34 @@ void AdminPanel::addCoupon()
                                         QStringLiteral("درصد (1-100):"), 10, 1, 100, 1, &ok);
     } else {
         value = QInputDialog::getDouble(this, QStringLiteral("مبلغ تخفیف"),
-                                        QStringLiteral("مبلغ (تومان):"), 50000, 1000,
-                                        100000000, 1000, &ok);
+                                        QStringLiteral("مبلغ (تومان):"), 50000, 1000, 100000000,
+                                        1000, &ok);
     }
     if (!ok)
         return;
 
-    const double minOrder = QInputDialog::getDouble(
-        this, QStringLiteral("حداقل سفارش"), QStringLiteral("حداقل مبلغ سفارش (تومان):"),
-        0, 0, 100000000, 1000, &ok);
+    const double minOrder = QInputDialog::getDouble(this, QStringLiteral("حداقل سفارش"),
+                                                    QStringLiteral("حداقل مبلغ سفارش (تومان):"), 0,
+                                                    0, 100000000, 1000, &ok);
     if (!ok)
         return;
 
     const int maxUses = QInputDialog::getInt(
-        this, QStringLiteral("سقف استفاده"), QStringLiteral("حداکثر تعداد استفاده (0 = بی‌نهایت):"),
-        100, 0, 1000000, 10, &ok);
+        this, QStringLiteral("سقف استفاده"),
+        QStringLiteral("حداکثر تعداد استفاده (0 = بی‌نهایت):"), 100, 0,
+        1000000, 10, &ok);
     if (!ok)
         return;
 
-    m_network->sendJson(QJsonObject{
-        {QStringLiteral("command"), QStringLiteral("create_coupon")},
-        {QStringLiteral("code"), code},
-        {QStringLiteral("kind"), kind.startsWith(QLatin1String("درصدی")) ? QStringLiteral("percent") : QStringLiteral("amount")},
-        {QStringLiteral("value"), value},
-        {QStringLiteral("min_order"), minOrder},
-        {QStringLiteral("max_uses"), maxUses},
-        {QStringLiteral("expires_at"), QString()}});
+    m_network->sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("create_coupon")},
+                                    {QStringLiteral("code"), code},
+                                    {QStringLiteral("kind"), kind.startsWith(QLatin1String("درصدی"))
+                                                                 ? QStringLiteral("percent")
+                                                                 : QStringLiteral("amount")},
+                                    {QStringLiteral("value"), value},
+                                    {QStringLiteral("min_order"), minOrder},
+                                    {QStringLiteral("max_uses"), maxUses},
+                                    {QStringLiteral("expires_at"), QString()}});
 }
 
 void AdminPanel::toggleSelectedCoupon()
@@ -386,17 +392,17 @@ void AdminPanel::toggleSelectedCoupon()
     const int couponId = index.sibling(index.row(), 0).data(Qt::UserRole).toInt();
     const bool currentlyActive =
         tableCoupons->item(index.row(), 5)->text() == QStringLiteral("فعال");
-    m_network->sendJson(QJsonObject{
-        {QStringLiteral("command"), QStringLiteral("toggle_coupon")},
-        {QStringLiteral("coupon_id"), couponId},
-        {QStringLiteral("active"), !currentlyActive}});
+    m_network->sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("toggle_coupon")},
+                                    {QStringLiteral("coupon_id"), couponId},
+                                    {QStringLiteral("active"), !currentlyActive}});
 }
 
 void AdminPanel::blockSelectedUser()
 {
     const int userId = getSelectedUserId();
     if (userId < 0) {
-        QMessageBox::warning(this, QStringLiteral("انتخابی نیست"), QStringLiteral("ابتدا یک کاربر را انتخاب کنید!"));
+        QMessageBox::warning(this, QStringLiteral("انتخابی نیست"),
+                             QStringLiteral("ابتدا یک کاربر را انتخاب کنید!"));
         return;
     }
     m_network->sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("block_user")},
@@ -407,7 +413,8 @@ void AdminPanel::unblockSelectedUser()
 {
     const int userId = getSelectedUserId();
     if (userId < 0) {
-        QMessageBox::warning(this, QStringLiteral("انتخابی نیست"), QStringLiteral("ابتدا یک کاربر را انتخاب کنید!"));
+        QMessageBox::warning(this, QStringLiteral("انتخابی نیست"),
+                             QStringLiteral("ابتدا یک کاربر را انتخاب کنید!"));
         return;
     }
     m_network->sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("unblock_user")},
@@ -418,7 +425,8 @@ void AdminPanel::deleteSelectedUser()
 {
     const int userId = getSelectedUserId();
     if (userId < 0) {
-        QMessageBox::warning(this, QStringLiteral("انتخابی نیست"), QStringLiteral("ابتدا یک کاربر را انتخاب کنید!"));
+        QMessageBox::warning(this, QStringLiteral("انتخابی نیست"),
+                             QStringLiteral("ابتدا یک کاربر را انتخاب کنید!"));
         return;
     }
     m_network->sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("delete_user")},
@@ -429,22 +437,26 @@ void AdminPanel::approveSelectedRestaurant()
 {
     const int userId = getSelectedUserId();
     if (userId < 0) {
-        QMessageBox::warning(this, QStringLiteral("انتخابی نیست"), QStringLiteral("ابتدا یک رستوران را انتخاب کنید!"));
+        QMessageBox::warning(this, QStringLiteral("انتخابی نیست"),
+                             QStringLiteral("ابتدا یک رستوران را انتخاب کنید!"));
         return;
     }
-    m_network->sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("approve_restaurant")},
-                                    {QStringLiteral("user_id"), userId}});
+    m_network->sendJson(
+        QJsonObject{{QStringLiteral("command"), QStringLiteral("approve_restaurant")},
+                    {QStringLiteral("user_id"), userId}});
 }
 
 void AdminPanel::disapproveSelectedRestaurant()
 {
     const int userId = getSelectedUserId();
     if (userId < 0) {
-        QMessageBox::warning(this, QStringLiteral("انتخابی نیست"), QStringLiteral("ابتدا یک رستوران را انتخاب کنید!"));
+        QMessageBox::warning(this, QStringLiteral("انتخابی نیست"),
+                             QStringLiteral("ابتدا یک رستوران را انتخاب کنید!"));
         return;
     }
-    m_network->sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("disapprove_restaurant")},
-                                    {QStringLiteral("user_id"), userId}});
+    m_network->sendJson(
+        QJsonObject{{QStringLiteral("command"), QStringLiteral("disapprove_restaurant")},
+                    {QStringLiteral("user_id"), userId}});
 }
 
 // ============================ server data ============================
@@ -460,22 +472,29 @@ void AdminPanel::onServerResponse(const QJsonObject &response)
         tableUsers->clearContents();
         tableUsers->setRowCount(0);
         tableUsers->setColumnCount(5);
-        tableUsers->setHorizontalHeaderLabels({QStringLiteral("شناسه"), QStringLiteral("نام کاربری"),
-                                               QStringLiteral("نقش"), QStringLiteral("فعال"),
-                                               QStringLiteral("تأیید شده")});
+        tableUsers->setHorizontalHeaderLabels(
+            {QStringLiteral("شناسه"), QStringLiteral("نام کاربری"), QStringLiteral("نقش"),
+             QStringLiteral("فعال"), QStringLiteral("تأیید شده")});
 
         for (int i = 0; i < users.size(); ++i) {
             const QJsonObject u = users[i].toObject();
             tableUsers->insertRow(i);
-            auto *idItem = new QTableWidgetItem(QString::number(u.value(QLatin1String("id")).toInt()));
+            auto *idItem =
+                new QTableWidgetItem(QString::number(u.value(QLatin1String("id")).toInt()));
             idItem->setData(Qt::UserRole, u.value(QLatin1String("id")).toInt());
             tableUsers->setItem(i, 0, idItem);
-            tableUsers->setItem(i, 1, new QTableWidgetItem(u.value(QLatin1String("username")).toString()));
-            tableUsers->setItem(i, 2, new QTableWidgetItem(u.value(QLatin1String("role")).toString()));
-            tableUsers->setItem(i, 3, new QTableWidgetItem(
-                u.value(QLatin1String("is_active")).toBool() ? QStringLiteral("بله") : QStringLiteral("خیر")));
-            tableUsers->setItem(i, 4, new QTableWidgetItem(
-                u.value(QLatin1String("is_approved")).toBool() ? QStringLiteral("بله") : QStringLiteral("خیر")));
+            tableUsers->setItem(
+                i, 1, new QTableWidgetItem(u.value(QLatin1String("username")).toString()));
+            tableUsers->setItem(i, 2,
+                                new QTableWidgetItem(u.value(QLatin1String("role")).toString()));
+            tableUsers->setItem(i, 3,
+                                new QTableWidgetItem(u.value(QLatin1String("is_active")).toBool()
+                                                         ? QStringLiteral("بله")
+                                                         : QStringLiteral("خیر")));
+            tableUsers->setItem(i, 4,
+                                new QTableWidgetItem(u.value(QLatin1String("is_approved")).toBool()
+                                                         ? QStringLiteral("بله")
+                                                         : QStringLiteral("خیر")));
         }
         tableUsers->resizeColumnsToContents();
     }
@@ -487,9 +506,9 @@ void AdminPanel::onServerResponse(const QJsonObject &response)
         tableOrders->clearContents();
         tableOrders->setRowCount(0);
         tableOrders->setColumnCount(6);
-        tableOrders->setHorizontalHeaderLabels({QStringLiteral("شناسه"), QStringLiteral("مشتری"),
-                                                QStringLiteral("رستوران"), QStringLiteral("وضعیت"),
-                                                QStringLiteral("مبلغ (تومان)"), QStringLiteral("زمان")});
+        tableOrders->setHorizontalHeaderLabels(
+            {QStringLiteral("شناسه"), QStringLiteral("مشتری"), QStringLiteral("رستوران"),
+             QStringLiteral("وضعیت"), QStringLiteral("مبلغ (تومان)"), QStringLiteral("زمان")});
 
         // id -> username lookup for readable customer/restaurant columns.
         QHash<int, QString> names;
@@ -505,16 +524,24 @@ void AdminPanel::onServerResponse(const QJsonObject &response)
             const int customerId = o.value(QLatin1String("customer_id")).toInt();
             const int restaurantId = o.value(QLatin1String("restaurant_id")).toInt();
             tableOrders->insertRow(i);
-            tableOrders->setItem(i, 0, new QTableWidgetItem(QString::number(o.value(QLatin1String("id")).toInt())));
-            tableOrders->setItem(i, 1, new QTableWidgetItem(
-                names.value(customerId, QStringLiteral("#") + QString::number(customerId))));
-            tableOrders->setItem(i, 2, new QTableWidgetItem(
-                names.value(restaurantId, QStringLiteral("#") + QString::number(restaurantId))));
-            tableOrders->setItem(i, 3, new QTableWidgetItem(
-                OrderStatus::toPersian(o.value(QLatin1String("status")).toString())));
-            tableOrders->setItem(i, 4, new QTableWidgetItem(
-                QString::number(o.value(QLatin1String("total_price")).toDouble())));
-            tableOrders->setItem(i, 5, new QTableWidgetItem(o.value(QLatin1String("created_at")).toString()));
+            tableOrders->setItem(
+                i, 0, new QTableWidgetItem(QString::number(o.value(QLatin1String("id")).toInt())));
+            tableOrders->setItem(
+                i, 1,
+                new QTableWidgetItem(
+                    names.value(customerId, QStringLiteral("#") + QString::number(customerId))));
+            tableOrders->setItem(
+                i, 2,
+                new QTableWidgetItem(names.value(restaurantId, QStringLiteral("#") +
+                                                                   QString::number(restaurantId))));
+            tableOrders->setItem(i, 3,
+                                 new QTableWidgetItem(OrderStatus::toPersian(
+                                     o.value(QLatin1String("status")).toString())));
+            tableOrders->setItem(i, 4,
+                                 new QTableWidgetItem(QString::number(
+                                     o.value(QLatin1String("total_price")).toDouble())));
+            tableOrders->setItem(
+                i, 5, new QTableWidgetItem(o.value(QLatin1String("created_at")).toString()));
         }
         tableOrders->resizeColumnsToContents();
     }
@@ -530,39 +557,52 @@ void AdminPanel::onServerResponse(const QJsonObject &response)
         tableCoupons->clearContents();
         tableCoupons->setRowCount(0);
         tableCoupons->setColumnCount(7);
-        tableCoupons->setHorizontalHeaderLabels({QStringLiteral("شناسه"), QStringLiteral("کد"),
-                                                 QStringLiteral("نوع"), QStringLiteral("مقدار"),
-                                                 QStringLiteral("حداقل سفارش"), QStringLiteral("وضعیت"),
-                                                 QStringLiteral("استفاده شده")});
+        tableCoupons->setHorizontalHeaderLabels(
+            {QStringLiteral("شناسه"), QStringLiteral("کد"), QStringLiteral("نوع"),
+             QStringLiteral("مقدار"), QStringLiteral("حداقل سفارش"), QStringLiteral("وضعیت"),
+             QStringLiteral("استفاده شده")});
 
         for (int i = 0; i < coupons.size(); ++i) {
             const QJsonObject c = coupons[i].toObject();
             tableCoupons->insertRow(i);
-            auto *idItem = new QTableWidgetItem(QString::number(c.value(QLatin1String("id")).toInt()));
+            auto *idItem =
+                new QTableWidgetItem(QString::number(c.value(QLatin1String("id")).toInt()));
             idItem->setData(Qt::UserRole, c.value(QLatin1String("id")).toInt());
             tableCoupons->setItem(i, 0, idItem);
-            tableCoupons->setItem(i, 1, new QTableWidgetItem(c.value(QLatin1String("code")).toString()));
+            tableCoupons->setItem(i, 1,
+                                  new QTableWidgetItem(c.value(QLatin1String("code")).toString()));
             const QString kind = c.value(QLatin1String("kind")).toString();
-            tableCoupons->setItem(i, 2, new QTableWidgetItem(
-                kind == QLatin1String("percent") ? QStringLiteral("درصدی") : QStringLiteral("مبلغ ثابت")));
+            tableCoupons->setItem(i, 2,
+                                  new QTableWidgetItem(kind == QLatin1String("percent")
+                                                           ? QStringLiteral("درصدی")
+                                                           : QStringLiteral("مبلغ ثابت")));
             const double value = c.value(QLatin1String("value")).toDouble();
-            tableCoupons->setItem(i, 3, new QTableWidgetItem(
-                kind == QLatin1String("percent")
-                    ? QStringLiteral("%1٪").arg(QString::number(value, 'f', 0))
-                    : QStringLiteral("%1 تومان").arg(QString::number(value, 'f', 0))));
-            tableCoupons->setItem(i, 4, new QTableWidgetItem(
-                QString::number(c.value(QLatin1String("min_order")).toDouble(), 'f', 0)));
-            tableCoupons->setItem(i, 5, new QTableWidgetItem(
-                c.value(QLatin1String("is_active")).toBool() ? QStringLiteral("فعال") : QStringLiteral("غیرفعال")));
+            tableCoupons->setItem(
+                i, 3,
+                new QTableWidgetItem(
+                    kind == QLatin1String("percent")
+                        ? QStringLiteral("%1٪").arg(QString::number(value, 'f', 0))
+                        : QStringLiteral("%1 تومان").arg(QString::number(value, 'f', 0))));
+            tableCoupons->setItem(i, 4,
+                                  new QTableWidgetItem(QString::number(
+                                      c.value(QLatin1String("min_order")).toDouble(), 'f', 0)));
+            tableCoupons->setItem(i, 5,
+                                  new QTableWidgetItem(c.value(QLatin1String("is_active")).toBool()
+                                                           ? QStringLiteral("فعال")
+                                                           : QStringLiteral("غیرفعال")));
             const int maxUses = c.value(QLatin1String("max_uses")).toInt();
-            tableCoupons->setItem(i, 6, new QTableWidgetItem(
-                QStringLiteral("%1 / %2").arg(c.value(QLatin1String("used_count")).toInt())
-                              .arg(maxUses > 0 ? QString::number(maxUses) : QStringLiteral("∞"))));
+            tableCoupons->setItem(
+                i, 6,
+                new QTableWidgetItem(
+                    QStringLiteral("%1 / %2")
+                        .arg(c.value(QLatin1String("used_count")).toInt())
+                        .arg(maxUses > 0 ? QString::number(maxUses) : QStringLiteral("∞"))));
         }
         tableCoupons->resizeColumnsToContents();
     }
 
-    else if (command == QLatin1String("create_coupon") || command == QLatin1String("toggle_coupon")) {
+    else if (command == QLatin1String("create_coupon") ||
+             command == QLatin1String("toggle_coupon")) {
         if (response.value(QLatin1String("success")).toBool())
             loadCoupons();
         else
@@ -572,7 +612,8 @@ void AdminPanel::onServerResponse(const QJsonObject &response)
 
     else if (command == QLatin1String("delete_user")) {
         if (response.value(QLatin1String("success")).toBool()) {
-            QMessageBox::information(this, QStringLiteral("حذف شد"), QStringLiteral("کاربر با موفقیت حذف شد."));
+            QMessageBox::information(this, QStringLiteral("حذف شد"),
+                                     QStringLiteral("کاربر با موفقیت حذف شد."));
             loadUsers();
         } else {
             QMessageBox::warning(this, QStringLiteral("خطا"), QStringLiteral("خطا در حذف کاربر."));
@@ -581,26 +622,27 @@ void AdminPanel::onServerResponse(const QJsonObject &response)
 
     else if (command == QLatin1String("block_user")) {
         QMessageBox::information(this, QStringLiteral("نتیجه"),
-            response.value(QLatin1String("success")).toBool()
-                ? QStringLiteral("کاربر مسدود شد.") : QStringLiteral("عملیات مسدودسازی ناموفق بود."));
+                                 response.value(QLatin1String("success")).toBool()
+                                     ? QStringLiteral("کاربر مسدود شد.")
+                                     : QStringLiteral("عملیات مسدودسازی ناموفق بود."));
         loadUsers();
-    }
-    else if (command == QLatin1String("unblock_user")) {
+    } else if (command == QLatin1String("unblock_user")) {
         QMessageBox::information(this, QStringLiteral("نتیجه"),
-            response.value(QLatin1String("success")).toBool()
-                ? QStringLiteral("کاربر آزاد شد.") : QStringLiteral("عملیات آزادسازی ناموفق بود."));
+                                 response.value(QLatin1String("success")).toBool()
+                                     ? QStringLiteral("کاربر آزاد شد.")
+                                     : QStringLiteral("عملیات آزادسازی ناموفق بود."));
         loadUsers();
-    }
-    else if (command == QLatin1String("approve_restaurant")) {
+    } else if (command == QLatin1String("approve_restaurant")) {
         QMessageBox::information(this, QStringLiteral("نتیجه"),
-            response.value(QLatin1String("success")).toBool()
-                ? QStringLiteral("رستوران تأیید شد.") : QStringLiteral("خطا در تأیید رستوران."));
+                                 response.value(QLatin1String("success")).toBool()
+                                     ? QStringLiteral("رستوران تأیید شد.")
+                                     : QStringLiteral("خطا در تأیید رستوران."));
         loadUsers();
-    }
-    else if (command == QLatin1String("disapprove_restaurant")) {
+    } else if (command == QLatin1String("disapprove_restaurant")) {
         QMessageBox::information(this, QStringLiteral("نتیجه"),
-            response.value(QLatin1String("success")).toBool()
-                ? QStringLiteral("رستوران رد شد.") : QStringLiteral("خطا در رد رستوران."));
+                                 response.value(QLatin1String("success")).toBool()
+                                     ? QStringLiteral("رستوران رد شد.")
+                                     : QStringLiteral("خطا در رد رستوران."));
         loadUsers();
     }
 
@@ -612,22 +654,22 @@ void AdminPanel::onServerResponse(const QJsonObject &response)
         const qint64 hours = up / 3600;
         const qint64 minutes = (up % 3600) / 60;
         statUptime->setText(hours > 0
-            ? QStringLiteral("%1 ساعت و %2 دقیقه").arg(hours).arg(minutes)
-            : QStringLiteral("%1 دقیقه و %2 ثانیه").arg(minutes).arg(up % 60));
-        statSessions->setText(QString::number(
-            qint64(response.value(QLatin1String("active_sessions")).toDouble())));
+                                ? QStringLiteral("%1 ساعت و %2 دقیقه").arg(hours).arg(minutes)
+                                : QStringLiteral("%1 دقیقه و %2 ثانیه").arg(minutes).arg(up % 60));
+        statSessions->setText(
+            QString::number(qint64(response.value(QLatin1String("active_sessions")).toDouble())));
         statSessionsTotal->setText(QString::number(
             qint64(response.value(QLatin1String("sessions_opened_total")).toDouble())));
         statConnections->setText(QString::number(
             qint64(response.value(QLatin1String("connections_accepted")).toDouble())));
-        statTlsConnections->setText(QString::number(
-            qint64(response.value(QLatin1String("tls_connections")).toDouble())));
-        statRequestsServed->setText(QString::number(
-            qint64(response.value(QLatin1String("requests_served")).toDouble())));
-        statRequestsRejected->setText(QString::number(
-            qint64(response.value(QLatin1String("requests_rejected")).toDouble())));
-        statAuthFailures->setText(QString::number(
-            qint64(response.value(QLatin1String("auth_failures")).toDouble())));
+        statTlsConnections->setText(
+            QString::number(qint64(response.value(QLatin1String("tls_connections")).toDouble())));
+        statRequestsServed->setText(
+            QString::number(qint64(response.value(QLatin1String("requests_served")).toDouble())));
+        statRequestsRejected->setText(
+            QString::number(qint64(response.value(QLatin1String("requests_rejected")).toDouble())));
+        statAuthFailures->setText(
+            QString::number(qint64(response.value(QLatin1String("auth_failures")).toDouble())));
     }
 }
 
@@ -657,25 +699,24 @@ void AdminPanel::generateChart()
 bool AdminPanel::saveCsvFile(const QString &suggestedName, const QStringList &headers,
                              const QList<QStringList> &rows)
 {
-    const QString path = QFileDialog::getSaveFileName(
-        this, QStringLiteral("ذخیره خروجی CSV"),
-        QDir::home().filePath(suggestedName + QStringLiteral(".csv")),
-        QStringLiteral("CSV (*.csv);;همه فایل‌ها (*)"));
+    const QString path =
+        QFileDialog::getSaveFileName(this, QStringLiteral("ذخیره خروجی CSV"),
+                                     QDir::home().filePath(suggestedName + QStringLiteral(".csv")),
+                                     QStringLiteral("CSV (*.csv);;همه فایل‌ها (*)"));
     if (path.isEmpty())
         return false;
 
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         QMessageBox::warning(this, QStringLiteral("خروجی CSV"),
-                             QStringLiteral("نوشتن فایل ممکن نشد: %1")
-                                 .arg(file.errorString()));
+                             QStringLiteral("نوشتن فایل ممکن نشد: %1").arg(file.errorString()));
         return false;
     }
     file.write(CsvWriter::tableToCsv(headers, rows).toUtf8());
     file.close();
-    QMessageBox::information(this, QStringLiteral("خروجی CSV"),
-                             QStringLiteral("%1 ردیف در «%2» ذخیره شد.")
-                                 .arg(rows.size()).arg(path));
+    QMessageBox::information(
+        this, QStringLiteral("خروجی CSV"),
+        QStringLiteral("%1 ردیف در «%2» ذخیره شد.").arg(rows.size()).arg(path));
     return true;
 }
 
@@ -687,14 +728,15 @@ void AdminPanel::exportReportCsv()
     if (m_reportRows.isEmpty())
         generateChart();
     if (m_reportRows.isEmpty()) {
-        QMessageBox::information(this, QStringLiteral("خروجی CSV"),
-                                 QStringLiteral("گزارشی برای خروجی گرفتن وجود ندارد. "
-                                                "ابتدا داده‌ها را به‌روزرسانی کنید."));
+        QMessageBox::information(
+            this, QStringLiteral("خروجی CSV"),
+            QStringLiteral("گزارشی برای خروجی گرفتن وجود ندارد. "
+                           "ابتدا داده‌ها را به‌روزرسانی کنید."));
         return;
     }
-    saveCsvFile(comboChartType->currentText().simplified().replace(QLatin1Char(' '),
-                                                                   QLatin1Char('_')),
-                m_reportHeaders, m_reportRows);
+    saveCsvFile(
+        comboChartType->currentText().simplified().replace(QLatin1Char(' '), QLatin1Char('_')),
+        m_reportHeaders, m_reportRows);
 }
 
 //! Dumps the whole order browser (every column, every row) to CSV - the
@@ -702,17 +744,18 @@ void AdminPanel::exportReportCsv()
 void AdminPanel::exportOrdersCsv()
 {
     if (!tableOrders || tableOrders->rowCount() == 0) {
-        QMessageBox::information(this, QStringLiteral("خروجی CSV"),
-                                 QStringLiteral("سفارشی برای خروجی گرفتن نیست. "
-                                                "ابتدا «به‌روزرسانی سفارش‌ها» را بزنید."));
+        QMessageBox::information(
+            this, QStringLiteral("خروجی CSV"),
+            QStringLiteral(
+                "سفارشی برای خروجی گرفتن نیست. "
+                "ابتدا «به‌روزرسانی سفارش‌ها» را بزنید."));
         return;
     }
     const int columns = tableOrders->columnCount();
     QStringList headers;
     for (int c = 0; c < columns; ++c) {
         const QTableWidgetItem *item = tableOrders->horizontalHeaderItem(c);
-        headers << (item ? item->text()
-                         : QStringLiteral("ستون %1").arg(c + 1));
+        headers << (item ? item->text() : QStringLiteral("ستون %1").arg(c + 1));
     }
     QList<QStringList> rows;
     rows.reserve(tableOrders->rowCount());
@@ -760,7 +803,8 @@ void AdminPanel::showOrdersByStatusChart()
 
     auto *chart = new QChart();
     chart->addSeries(series);
-    chart->setTitle(QStringLiteral("وضعیت سفارش‌ها (داده‌های زنده سرور)"));
+    chart->setTitle(
+        QStringLiteral("وضعیت سفارش‌ها (داده‌های زنده سرور)"));
     chart->setAnimationOptions(QChart::SeriesAnimations);
 
     auto *axisX = new QBarCategoryAxis();
@@ -805,8 +849,7 @@ void AdminPanel::showRestaurantRevenueChart()
 
     auto *series = new QPieSeries();
     for (auto it = revenue.cbegin(); it != revenue.cend(); ++it) {
-        const QString name =
-            names.value(it.key(), QStringLiteral("رستوران #%1").arg(it.key()));
+        const QString name = names.value(it.key(), QStringLiteral("رستوران #%1").arg(it.key()));
         series->append(name, it.value());
         m_reportRows << QStringList{name, QString::number(it.value(), 'f', 0)};
     }
@@ -907,7 +950,8 @@ void AdminPanel::showAverageRatingChart()
 
     auto *chart = new QChart();
     chart->addSeries(series);
-    chart->setTitle(QStringLiteral("میانگین امتیاز مشتریان از رستوران‌ها"));
+    chart->setTitle(
+        QStringLiteral("میانگین امتیاز مشتریان از رستوران‌ها"));
     chart->setAnimationOptions(QChart::SeriesAnimations);
 
     auto *axisX = new QBarCategoryAxis();

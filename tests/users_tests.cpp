@@ -32,16 +32,13 @@ private slots:
 
         QString role;
         int id = -1;
-        QVERIFY(db.loginUser(QStringLiteral("alice"), QStringLiteral("wonderland"),
-                             role, id));
+        QVERIFY(db.loginUser(QStringLiteral("alice"), QStringLiteral("wonderland"), role, id));
         QCOMPARE(role, QStringLiteral("customer"));
         QCOMPARE(id, db.getUserId(QStringLiteral("alice")));
         QCOMPARE(db.getUserRole(QStringLiteral("alice")), QStringLiteral("customer"));
 
-        QVERIFY(!db.loginUser(QStringLiteral("alice"), QStringLiteral("wrong-pw"),
-                              role, id));
-        QVERIFY(!db.loginUser(QStringLiteral("ghost"), QStringLiteral("whatever"),
-                              role, id));
+        QVERIFY(!db.loginUser(QStringLiteral("alice"), QStringLiteral("wrong-pw"), role, id));
+        QVERIFY(!db.loginUser(QStringLiteral("ghost"), QStringLiteral("whatever"), role, id));
     }
 
     //! Registered passwords are stored salted — never in plain text and
@@ -71,29 +68,25 @@ private slots:
         // Simulate a pre-v2.1 row.
         QSqlQuery q(QSqlDatabase::database());
         q.prepare(QStringLiteral("UPDATE users SET password = :p WHERE username = :u"));
-        q.bindValue(QStringLiteral(":p"),
-                    PasswordHasher::legacySha256(QStringLiteral("temp-pw")));
+        q.bindValue(QStringLiteral(":p"), PasswordHasher::legacySha256(QStringLiteral("temp-pw")));
         q.bindValue(QStringLiteral(":u"), QStringLiteral("carol"));
         QVERIFY(q.exec());
 
         QString role;
         int id = -1;
-        QVERIFY(db.loginUser(QStringLiteral("carol"), QStringLiteral("temp-pw"),
-                             role, id));
+        QVERIFY(db.loginUser(QStringLiteral("carol"), QStringLiteral("temp-pw"), role, id));
         QVERIFY(id > 0);
 
         // The stored hash has been upgraded in place.
-        QVERIFY(q.exec(QStringLiteral("SELECT password FROM users WHERE id = ") +
-                       QString::number(id)));
+        QVERIFY(
+            q.exec(QStringLiteral("SELECT password FROM users WHERE id = ") + QString::number(id)));
         QVERIFY(q.next());
         QVERIFY2(PasswordHasher::isPbkdf2(q.value(0).toString()),
                  "legacy hash must be replaced by PBKDF2 after first login");
 
         // And the account keeps working with the same password.
-        QVERIFY(db.loginUser(QStringLiteral("carol"), QStringLiteral("temp-pw"),
-                             role, id));
-        QVERIFY(!db.loginUser(QStringLiteral("carol"), QStringLiteral("temp-p"),
-                              role, id));
+        QVERIFY(db.loginUser(QStringLiteral("carol"), QStringLiteral("temp-pw"), role, id));
+        QVERIFY(!db.loginUser(QStringLiteral("carol"), QStringLiteral("temp-p"), role, id));
     }
 
     void blockUnblockCycle()
@@ -115,12 +108,10 @@ private slots:
     {
         auto &db = DataBaseHandler::instance();
         QVERIFY(db.registerCustomer(QStringLiteral("erin"), QStringLiteral("pw"),
-                                    QStringLiteral("Erin E."),
-                                    QStringLiteral("Tehran, Vanak")));
+                                    QStringLiteral("Erin E."), QStringLiteral("Tehran, Vanak")));
         QSqlQuery details = db.getUserDetails(db.getUserId(QStringLiteral("erin")));
         QVERIFY(details.next());
-        QCOMPARE(details.value(QStringLiteral("name")).toString(),
-                 QStringLiteral("Erin E."));
+        QCOMPARE(details.value(QStringLiteral("name")).toString(), QStringLiteral("Erin E."));
         QCOMPARE(details.value(QStringLiteral("address")).toString(),
                  QStringLiteral("Tehran, Vanak"));
 
@@ -132,7 +123,8 @@ private slots:
         QCOMPARE(db.getUserName(db.getUserId(QStringLiteral("erin_updated"))),
                  QStringLiteral("erin_updated"));
         QSqlQuery renamed(QSqlDatabase::database());
-        QVERIFY(renamed.exec(QStringLiteral("SELECT name FROM users WHERE username = 'erin_updated'")));
+        QVERIFY(
+            renamed.exec(QStringLiteral("SELECT name FROM users WHERE username = 'erin_updated'")));
         QVERIFY(renamed.next());
         QCOMPARE(renamed.value(0).toString(), QStringLiteral("Erin E."));
         QCOMPARE(db.getUserName(db.getUserId(QStringLiteral("ghost_username"))),

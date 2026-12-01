@@ -37,14 +37,14 @@ void ShoppingCartPopup::updateContent()
     } else {
         m_checkoutButton->setEnabled(true);
         for (const CartItem &cartItem : items) {
-            m_itemList->addItem(QStringLiteral("%1 ×%2 — %3 تومان")
-                                    .arg(cartItem.foodData.value(QLatin1String("name")).toString())
-                                    .arg(cartItem.quantity)
-                                    .arg(cartItem.foodData.value(QLatin1String("price")).toDouble()
-                                         * cartItem.quantity));
+            m_itemList->addItem(
+                QStringLiteral("%1 ×%2 — %3 تومان")
+                    .arg(cartItem.foodData.value(QLatin1String("name")).toString())
+                    .arg(cartItem.quantity)
+                    .arg(cartItem.foodData.value(QLatin1String("price")).toDouble() *
+                         cartItem.quantity));
         }
     }
 
-    m_totalPriceLabel->setText(
-        QStringLiteral("جمع کل: %1 تومان").arg(cart->getTotalPrice()));
+    m_totalPriceLabel->setText(QStringLiteral("جمع کل: %1 تومان").arg(cart->getTotalPrice()));
 }

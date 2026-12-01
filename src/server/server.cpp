@@ -20,9 +20,8 @@ Server::Server(DataBaseHandler *dbHandler, QObject *parent)
     // Reap expired sessions every minute so abandoned logins cannot
     // accumulate even when no request ever touches them again.
     auto *sweeper = new QTimer(this);
-    connect(sweeper, &QTimer::timeout, this, [this] {
-        m_sessions.sweep(QDateTime::currentMSecsSinceEpoch());
-    });
+    connect(sweeper, &QTimer::timeout, this,
+            [this] { m_sessions.sweep(QDateTime::currentMSecsSinceEpoch()); });
     sweeper->start(60 * 1000);
 }
 
@@ -71,20 +70,18 @@ void Server::incomingConnection(qintptr socketDescriptor)
         socket->setPrivateKey(m_tlsKey);
         // No client certificates are requested, so nothing on the server
         // side is worth aborting over - log whatever the peer objects to.
-        connect(socket, &QSslSocket::sslErrors, this,
-                [socket](const QList<QSslError> &errors) {
+        connect(socket, &QSslSocket::sslErrors, this, [socket](const QList<QSslError> &errors) {
             for (const QSslError &error : errors)
                 qWarning() << "TLS server-side error:" << error.errorString();
             socket->ignoreSslErrors();
         });
         // A peer that vanishes before the handshake finishes must not leak.
-        connect(socket, &QSslSocket::disconnected,
-                socket, &QSslSocket::deleteLater);
+        connect(socket, &QSslSocket::disconnected, socket, &QSslSocket::deleteLater);
         connect(socket, &QSslSocket::encrypted, this, [this, socket] {
             m_stats.tlsConnections.fetch_add(1, std::memory_order_relaxed);
-            LOG_INFO("tls", QString("handshake complete: %1 | %2")
-                                .arg(socket->peerAddress().toString(),
-                                     socket->sessionCipher().name()));
+            LOG_INFO("tls",
+                     QString("handshake complete: %1 | %2")
+                         .arg(socket->peerAddress().toString(), socket->sessionCipher().name()));
             spawnHandler(socket);
         });
         socket->startServerEncryption();
@@ -101,21 +98,17 @@ void Server::incomingConnection(qintptr socketDescriptor)
 
 void Server::spawnHandler(QTcpSocket *socket)
 {
-    auto *handler = new ConnectionHandler(socket, m_dbHandler,
-                                          &m_sessions, &m_stats,
-                                          &m_loginThrottle, this);
-    connect(handler, &ConnectionHandler::disconnected,
-            this, &Server::onClientDisconnected);
-    connect(handler, &ConnectionHandler::notificationForOrderParties,
-            this, &Server::onOrderNotification);
-    connect(handler, &ConnectionHandler::orderStatusChanged,
-            this, &Server::onStatusBroadcast);
+    auto *handler =
+        new ConnectionHandler(socket, m_dbHandler, &m_sessions, &m_stats, &m_loginThrottle, this);
+    connect(handler, &ConnectionHandler::disconnected, this, &Server::onClientDisconnected);
+    connect(handler, &ConnectionHandler::notificationForOrderParties, this,
+            &Server::onOrderNotification);
+    connect(handler, &ConnectionHandler::orderStatusChanged, this, &Server::onStatusBroadcast);
 
     m_clients.append(handler);
     LOG_INFO("server", QString("client connected (%1) | total clients: %2")
-                           .arg(qobject_cast<QSslSocket *>(socket)
-                                    ? QStringLiteral("tls")
-                                    : QStringLiteral("plain"))
+                           .arg(qobject_cast<QSslSocket *>(socket) ? QStringLiteral("tls")
+                                                                   : QStringLiteral("plain"))
                            .arg(m_clients.size()));
 }
 
@@ -138,8 +131,7 @@ void Server::onClientDisconnected(ConnectionHandler *handler)
     LOG_INFO("server", QString("client disconnected, remaining: %1").arg(m_clients.size()));
 }
 
-void Server::onOrderNotification(const QList<int> &userIds,
-                                 const QJsonObject &message,
+void Server::onOrderNotification(const QList<int> &userIds, const QJsonObject &message,
                                  ConnectionHandler *origin)
 {
     deliverToUsers(userIds, message, origin);
@@ -149,9 +141,8 @@ void Server::onStatusBroadcast(int orderId, const QString &newStatus, Connection
 {
     QJsonObject notification;
     notification[QLatin1String("type")] = QLatin1String("order_status_update_notification");
-    notification[QLatin1String("data")] = QJsonObject{
-        {QStringLiteral("order_id"), orderId},
-        {QStringLiteral("new_status"), newStatus}};
+    notification[QLatin1String("data")] = QJsonObject{{QStringLiteral("order_id"), orderId},
+                                                      {QStringLiteral("new_status"), newStatus}};
     // v2.13: only the order's customer and its restaurant stay in sync;
     // the rest of the campus has no business watching this order move.
     QSqlQuery order = m_dbHandler->getOrderDetails(orderId);

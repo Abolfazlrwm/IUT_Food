@@ -31,7 +31,7 @@ public:
     //! ~90 ms per hash/verify on a modern laptop — a deliberate knob.
     static constexpr int DefaultIterations = 30000;
     static constexpr int SaltBytes = 16;
-    static constexpr int HashBytes = 32;   // SHA-256 output
+    static constexpr int HashBytes = 32; // SHA-256 output
 
     //! Hash \p password with a fresh random salt.
     static QString hash(const QString &password, int iterations = DefaultIterations)
@@ -89,8 +89,8 @@ public:
 
     //! PBKDF2 (RFC 8018) with HMAC-SHA256 as the PRF.  Public so the unit
     //! tests can check it against the official RFC vectors.
-    static QByteArray deriveKey(const QByteArray &password, const QByteArray &salt,
-                                int iterations, int dkLen = HashBytes)
+    static QByteArray deriveKey(const QByteArray &password, const QByteArray &salt, int iterations,
+                                int dkLen = HashBytes)
     {
         const int hLen = 32;
         QByteArray derived;
@@ -101,12 +101,11 @@ public:
             const quint32 be = qToBigEndian(block);
             message.append(reinterpret_cast<const char *>(&be), sizeof(be));
 
-            QByteArray u = QMessageAuthenticationCode::hash(
-                message, password, QCryptographicHash::Sha256);
+            QByteArray u =
+                QMessageAuthenticationCode::hash(message, password, QCryptographicHash::Sha256);
             QByteArray t = u;
             for (int i = 1; i < iterations; ++i) {
-                u = QMessageAuthenticationCode::hash(
-                    u, password, QCryptographicHash::Sha256);
+                u = QMessageAuthenticationCode::hash(u, password, QCryptographicHash::Sha256);
                 for (int k = 0; k < hLen; ++k)
                     t[k] = static_cast<char>(t[k] ^ u[k]);
             }

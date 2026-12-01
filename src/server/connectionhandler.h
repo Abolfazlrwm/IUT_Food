@@ -39,8 +39,7 @@ public:
     //! encrypted transparently - the framing stays identical.
     explicit ConnectionHandler(QTcpSocket *socket, DataBaseHandler *dbHandler,
                                SessionManager *sessions, ServerStats *stats,
-                               LoginThrottle *loginThrottle,
-                               QObject *parent = nullptr);
+                               LoginThrottle *loginThrottle, QObject *parent = nullptr);
     ~ConnectionHandler() override;
 
     void sendJson(const QJsonObject &response);
@@ -55,8 +54,7 @@ signals:
     //! v2.13: a notification that must reach only the sessions of the
     //! listed user ids - the parties of an order.  The Server does the
     //! fan-out; \p origin is skipped because it already knows.
-    void notificationForOrderParties(const QList<int> &userIds,
-                                     const QJsonObject &message,
+    void notificationForOrderParties(const QList<int> &userIds, const QJsonObject &message,
                                      ConnectionHandler *origin);
     //! Emitted after update_order_status; the Server delivers it to the
     //! order's parties only (customer + restaurant).
@@ -88,17 +86,16 @@ private:
     //! exists).  v2.5 audit trails record who did what from where.
     QString peerAddress() const
     {
-        return m_socket ? m_socket->peerAddress().toString()
-                        : QStringLiteral("?");
+        return m_socket ? m_socket->peerAddress().toString() : QStringLiteral("?");
     }
 
     QTcpSocket *m_socket;
     DataBaseHandler *m_dbHandler;
-    SessionManager *m_sessions;    //!< shared across all connections
-    ServerStats *m_stats;          //!< shared across all connections
+    SessionManager *m_sessions;     //!< shared across all connections
+    ServerStats *m_stats;           //!< shared across all connections
     LoginThrottle *m_loginThrottle; //!< v2.10: shared account lockout
-    RateLimiter m_limiter;         //!< per-connection request budget
-    int m_loggedUserId = -1;       //!< v2.13: identity used for targeted routing
+    RateLimiter m_limiter;          //!< per-connection request budget
+    int m_loggedUserId = -1;        //!< v2.13: identity used for targeted routing
 };
 
 #endif // CONNECTIONHANDLER_H
