@@ -26,9 +26,11 @@ struct ServerStats
     std::atomic<quint64> authFailures{0};     //!< missing, expired or low-role tokens
 };
 
-//! Listens on TCP and spawns one ConnectionHandler per client.  Chat
-//! messages and order-status changes are broadcast to every other
-//! connected client, which is what makes multi-window demos work.
+//! Listens on TCP and spawns one ConnectionHandler per client.  Since
+//! v2.13 the server routes order events to exactly the sessions that
+//! may see them: a chat message, a status change or a new-order push
+//! travels only between the order's customer and its restaurant -
+//! other connected clients never see the traffic.
 //! Since v2.2 the server also owns the SessionManager: every command
 //! except `login` must present a token minted by it.
 //!
@@ -64,14 +66,19 @@ protected:
 
 private slots:
     void onClientDisconnected(ConnectionHandler *handler);
-    void onBroadcastRequested(ConnectionHandler *origin, const QJsonObject &message);
+    void onOrderNotification(const QList<int> &userIds, const QJsonObject &message,
+                             ConnectionHandler *origin);
     void onStatusBroadcast(int orderId, const QString &newStatus, ConnectionHandler *origin);
 
 private:
     //! Wraps an accepted socket (plain or already encrypted) into a
     //! ConnectionHandler and registers it for broadcasts.
     void spawnHandler(QTcpSocket *socket);
-    void broadcastExcept(ConnectionHandler *origin, const QJsonObject &message);
+    //! v2.13: delivers a notification only to the connections that
+    //! logged in as one of \p userIds (the origin - which already knows
+    //! - is skipped, but a second window of the same user still gets it).
+    void deliverToUsers(const QList<int> &userIds, const QJsonObject &message,
+                        ConnectionHandler *origin);
 
     QList<ConnectionHandler *> m_clients;
     DataBaseHandler *m_dbHandler;

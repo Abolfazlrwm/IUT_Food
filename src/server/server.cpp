@@ -1,10 +1,13 @@
 #include "server.h"
 #include "connectionhandler.h"
+#include "databasehandler.h"
 #include "logger.h"
 
 #include <QDateTime>
 #include <QDebug>
 #include <QFile>
+#include <QSet>
+#include <QSqlQuery>
 #include <QSslCipher>
 #include <QSslSocket>
 #include <QTimer>
@@ -103,8 +106,8 @@ void Server::spawnHandler(QTcpSocket *socket)
                                           &m_loginThrottle, this);
     connect(handler, &ConnectionHandler::disconnected,
             this, &Server::onClientDisconnected);
-    connect(handler, &ConnectionHandler::broadcastRequested,
-            this, &Server::onBroadcastRequested);
+    connect(handler, &ConnectionHandler::notificationForOrderParties,
+            this, &Server::onOrderNotification);
     connect(handler, &ConnectionHandler::orderStatusChanged,
             this, &Server::onStatusBroadcast);
 
@@ -135,9 +138,11 @@ void Server::onClientDisconnected(ConnectionHandler *handler)
     LOG_INFO("server", QString("client disconnected, remaining: %1").arg(m_clients.size()));
 }
 
-void Server::onBroadcastRequested(ConnectionHandler *origin, const QJsonObject &message)
+void Server::onOrderNotification(const QList<int> &userIds,
+                                 const QJsonObject &message,
+                                 ConnectionHandler *origin)
 {
-    broadcastExcept(origin, message);
+    deliverToUsers(userIds, message, origin);
 }
 
 void Server::onStatusBroadcast(int orderId, const QString &newStatus, ConnectionHandler *origin)
@@ -147,13 +152,22 @@ void Server::onStatusBroadcast(int orderId, const QString &newStatus, Connection
     notification[QLatin1String("data")] = QJsonObject{
         {QStringLiteral("order_id"), orderId},
         {QStringLiteral("new_status"), newStatus}};
-    broadcastExcept(origin, notification);
+    // v2.13: only the order's customer and its restaurant stay in sync;
+    // the rest of the campus has no business watching this order move.
+    QSqlQuery order = m_dbHandler->getOrderDetails(orderId);
+    if (order.next()) {
+        deliverToUsers(QList<int>{order.value(QLatin1String("customer_id")).toInt(),
+                                  order.value(QLatin1String("restaurant_id")).toInt()},
+                       notification, origin);
+    }
 }
 
-void Server::broadcastExcept(ConnectionHandler *origin, const QJsonObject &message)
+void Server::deliverToUsers(const QList<int> &userIds, const QJsonObject &message,
+                            ConnectionHandler *origin)
 {
+    const QSet<int> targets(userIds.cbegin(), userIds.cend());
     for (ConnectionHandler *client : std::as_const(m_clients)) {
-        if (client != origin)
+        if (client != origin && targets.contains(client->loggedUserId()))
             client->sendJson(message);
     }
 }
