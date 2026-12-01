@@ -15,7 +15,7 @@ MenuDialog::MenuDialog(int restaurantId, const QString &restaurantName,
 {
     ui->setupUi(this);
     ui->restaurantNameLabel->setText(
-        QStringLiteral("🍽 منوی رستوران %1").arg(restaurantName));
+        QStringLiteral("منوی رستوران %1").arg(restaurantName));
     ui->restaurantNameLabel->setStyleSheet(QStringLiteral("font-weight: bold; font-size: 15px;"));
 
     if (auto *closeButton = ui->buttonBox->button(QDialogButtonBox::Close))
@@ -37,7 +37,7 @@ MenuDialog::MenuDialog(int restaurantId, const QString &restaurantName,
     // v2.10: instant search over the dishes.  Rows keep their name in
     // Qt::UserRole so the filter never has to reach into the widgets.
     m_searchEdit = new QLineEdit(this);
-    m_searchEdit->setPlaceholderText(QStringLiteral("🔍 جستجوی غذا در این منو…"));
+    m_searchEdit->setPlaceholderText(QStringLiteral("جستجوی غذا در این منو…"));
     m_searchEdit->setClearButtonEnabled(true);
     ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->menuListWidget),
                                      m_searchEdit);
@@ -46,7 +46,7 @@ MenuDialog::MenuDialog(int restaurantId, const QString &restaurantName,
 
     // v2.12: the weekly plan, read-only - which dishes the kitchen
     // serves on which day, and the reference for scheduled reservations.
-    auto *mealPlanButton = new QPushButton(QStringLiteral("📅 برنامه هفتگی"), this);
+    auto *mealPlanButton = new QPushButton(QStringLiteral("برنامه هفتگی"), this);
     mealPlanButton->setCursor(Qt::PointingHandCursor);
     mealPlanButton->setToolTip(
         QStringLiteral("بررسی کنید هر روز هفته چه غذاهایی می‌پزد"));
@@ -72,8 +72,8 @@ void MenuDialog::refreshFavoriteButton()
     if (!m_dbHandler || !m_favoriteButton)
         return;
     const bool fav = m_dbHandler->isFavorite(m_userId, m_restaurantId);
-    m_favoriteButton->setText(fav ? QStringLiteral("⭐ حذف از علاقه‌مندی‌ها")
-                                  : QStringLiteral("☆ افزودن به علاقه‌مندی‌ها"));
+    m_favoriteButton->setText(fav ? QStringLiteral("حذف از علاقه‌مندی‌ها")
+                                  : QStringLiteral("افزودن به علاقه‌مندی‌ها"));
 }
 
 void MenuDialog::toggleFavorite()

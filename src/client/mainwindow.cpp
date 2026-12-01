@@ -29,12 +29,12 @@ MainWindow::MainWindow(QWidget *parent)
 
     // Light/dark switch for the launcher window as well.
     QAction *themeAction = menuBar()->addAction(
-        ThemeManager::isDark() ? QStringLiteral("☀️ تم روشن") : QStringLiteral("🌙 تم تاریک"));
+        ThemeManager::isDark() ? QStringLiteral("تم روشن") : QStringLiteral("تم تاریک"));
     connect(themeAction, &QAction::triggered, this, [this, themeAction]() {
         ThemeManager::toggle();
         themeAction->setText(ThemeManager::isDark()
-                                 ? QStringLiteral("☀️ تم روشن")
-                                 : QStringLiteral("🌙 تم تاریک"));
+                                 ? QStringLiteral("تم روشن")
+                                 : QStringLiteral("تم تاریک"));
     });
 
     // v2.6: the launcher finally says which release you are running (the

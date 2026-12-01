@@ -43,7 +43,7 @@ AdminPanel::AdminPanel(QWidget *parent)
     m_network = &NetworkManager::instance();
     connect(m_network, &NetworkManager::jsonReceived, this, &AdminPanel::onServerResponse);
     connect(m_network, &NetworkManager::connected, this, [this]() {
-        m_connectionLabel->setText(QStringLiteral("🟢 متصل به سرور"));
+        m_connectionLabel->setText(QStringLiteral("متصل به سرور"));
         loadUsers();
         loadOrders();
         loadReviews();
@@ -51,14 +51,14 @@ AdminPanel::AdminPanel(QWidget *parent)
         loadServerStats();
     });
     connect(m_network, &NetworkManager::disconnected, this, [this]() {
-        m_connectionLabel->setText(QStringLiteral("🔴 اتصال قطع است — سرور را اجرا کنید"));
+        m_connectionLabel->setText(QStringLiteral("اتصال قطع است — سرور را اجرا کنید"));
     });
 
     m_network->connectToServer(); // port 1234, matching the server default
     // The shared singleton may already be connected (the customer window
     // connects too) - the connected() signal would then never fire again.
     if (m_network->isConnected()) {
-        m_connectionLabel->setText(QStringLiteral("🟢 متصل به سرور"));
+        m_connectionLabel->setText(QStringLiteral("متصل به سرور"));
         loadUsers();
         loadOrders();
         loadReviews();
@@ -68,12 +68,12 @@ AdminPanel::AdminPanel(QWidget *parent)
 
     // Light/dark switch in the menu bar (admin console follows the app theme).
     QAction *themeAction = menuBar()->addAction(
-        ThemeManager::isDark() ? QStringLiteral("☀️ تم روشن") : QStringLiteral("🌙 تم تاریک"));
+        ThemeManager::isDark() ? QStringLiteral("تم روشن") : QStringLiteral("تم تاریک"));
     connect(themeAction, &QAction::triggered, this, [this, themeAction]() {
         ThemeManager::toggle();
         themeAction->setText(ThemeManager::isDark()
-                                 ? QStringLiteral("☀️ تم روشن")
-                                 : QStringLiteral("🌙 تم تاریک"));
+                                 ? QStringLiteral("تم روشن")
+                                 : QStringLiteral("تم تاریک"));
     });
 }
 
@@ -99,9 +99,9 @@ void AdminPanel::setupUI()
 
     tabWidget->addTab(userTab, QStringLiteral("مدیریت کاربران"));
     tabWidget->addTab(ordersTab, QStringLiteral("سفارش‌ها"));
-    tabWidget->addTab(couponsTab, QStringLiteral("🎟 کدهای تخفیف"));
+    tabWidget->addTab(couponsTab, QStringLiteral("کدهای تخفیف"));
     tabWidget->addTab(reportsTab, QStringLiteral("گزارش‌ها"));
-    tabWidget->addTab(serverTab, QStringLiteral("🖥 سلامت سرور"));
+    tabWidget->addTab(serverTab, QStringLiteral("سلامت سرور"));
 
     // v2.6: opening the health tab refreshes the counters instead of
     // showing stale numbers from whenever the panel was constructed.
@@ -155,7 +155,7 @@ void AdminPanel::setupOrdersTab()
     tableOrders->setEditTriggers(QAbstractItemView::NoEditTriggers);
     btnRefreshOrders = new QPushButton(QStringLiteral("به‌روزرسانی سفارش‌ها"));
     // v2.7: hand the whole order browser to a spreadsheet when needed.
-    btnExportOrders = new QPushButton(QStringLiteral("⬇️ خروجی CSV"));
+    btnExportOrders = new QPushButton(QStringLiteral("خروجی CSV"));
     auto *buttons = new QHBoxLayout();
     buttons->addWidget(btnRefreshOrders);
     buttons->addWidget(btnExportOrders);
@@ -175,7 +175,7 @@ void AdminPanel::setupCouponsTab()
     layout->addWidget(tableCoupons);
 
     auto *buttonLayout = new QHBoxLayout();
-    btnAddCoupon = new QPushButton(QStringLiteral("➕ افزودن کد تخفیف"));
+    btnAddCoupon = new QPushButton(QStringLiteral("افزودن کد تخفیف"));
     btnToggleCoupon = new QPushButton(QStringLiteral("فعال/غیرفعال کردن کد انتخابی"));
     btnRefreshCoupons = new QPushButton(QStringLiteral("به‌روزرسانی"));
     buttonLayout->addWidget(btnAddCoupon);
@@ -201,7 +201,7 @@ void AdminPanel::setupReportsTab()
     btnGenerateChart = new QPushButton(QStringLiteral("نمایش نمودار"));
     // v2.7: the chart is for the screen, the CSV is for the report
     // attachment - same table, one click apart.
-    btnExportCsv = new QPushButton(QStringLiteral("⬇️ خروجی CSV"));
+    btnExportCsv = new QPushButton(QStringLiteral("خروجی CSV"));
     topLayout->addWidget(comboChartType);
     topLayout->addWidget(btnGenerateChart);
     topLayout->addWidget(btnExportCsv);
@@ -318,7 +318,7 @@ void AdminPanel::setupServerTab()
     layout->addLayout(form);
     layout->addStretch();
 
-    btnRefreshStats = new QPushButton(QStringLiteral("🔄 به‌روزرسانی"), serverTab);
+    btnRefreshStats = new QPushButton(QStringLiteral("به‌روزرسانی"), serverTab);
     connect(btnRefreshStats, &QPushButton::clicked, this, &AdminPanel::loadServerStats);
     layout->addWidget(btnRefreshStats, 0, Qt::AlignCenter);
 }

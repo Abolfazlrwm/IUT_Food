@@ -47,7 +47,7 @@ CheckoutDialog::CheckoutDialog(ShoppingCart *cart, int userId, DataBaseHandler *
     // the same window the server enforces (30 minutes .. 7 days ahead),
     // so a valid choice here is never rejected on the wire.
     auto *scheduleRow = new QHBoxLayout;
-    m_scheduleCheck = new QCheckBox(QStringLiteral("🕒 رزرو برای زمان دیگر"), this);
+    m_scheduleCheck = new QCheckBox(QStringLiteral("رزرو برای زمان دیگر"), this);
     m_scheduleCheck->setCursor(Qt::PointingHandCursor);
     m_scheduleEdit = new QDateTimeEdit(this);
     m_scheduleEdit->setCalendarPopup(true);
@@ -132,7 +132,7 @@ void CheckoutDialog::refreshTotals()
 
     if (m_discount > 0)
         ui->discountLabel->setText(
-            QStringLiteral("🎟 تخفیف (%1): %2 تومان")
+            QStringLiteral("تخفیف (%1): %2 تومان")
                 .arg(m_couponCode)
                 .arg(QString::number(m_discount, 'f', 0)));
     ui->discountLabel->setVisible(m_discount > 0);
@@ -145,7 +145,7 @@ void CheckoutDialog::refreshTotals()
     ui->walletBalanceLabel->setVisible(wallet);
 
     ui->finalPriceLabel->setText(
-        QStringLiteral("💰 مبلغ قابل پرداخت: %1 تومان")
+        QStringLiteral("مبلغ قابل پرداخت: %1 تومان")
             .arg(QString::number(finalTotal(), 'f', 0)));
 
     // Block the purchase when the wallet cannot cover the total.
@@ -160,7 +160,7 @@ void CheckoutDialog::refreshTotals()
         ui->walletBalanceLabel->setStyleSheet(
             QStringLiteral("color: #d93025; font-size: 12px; font-weight: bold;"));
         ui->walletBalanceLabel->setText(
-            QStringLiteral("⚠️ موجودی کافی نیست — لطفاً از پروفایل، کیف پول را شارژ کنید."));
+            QStringLiteral("هشدار: موجودی کافی نیست — لطفاً از پروفایل، کیف پول را شارژ کنید."));
     } else {
         ui->walletBalanceLabel->setStyleSheet(
             QStringLiteral("color: %1; font-size: 12px;")

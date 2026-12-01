@@ -1032,7 +1032,7 @@ CouponResult DataBaseHandler::validateCoupon(const QString &code, double orderTo
                           ? orderTotal * value / 100.0
                           : value;
     result.discount = qMin(result.discount, orderTotal);
-    result.message = QStringLiteral("کد تخفیف اعمال شد 🎉");
+    result.message = QStringLiteral("کد تخفیف اعمال شد");
     return result;
 }
 

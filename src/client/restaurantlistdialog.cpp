@@ -26,7 +26,7 @@ RestaurantListDialog::RestaurantListDialog(const QString &name, const QString &t
 
     // Favorites-only filter above the list (only useful when signed in).
     if (m_userId > 0) {
-        m_favOnlyCheck = new QCheckBox(QStringLiteral("⭐ فقط علاقه‌مندی‌ها"), this);
+        m_favOnlyCheck = new QCheckBox(QStringLiteral("فقط علاقه‌مندی‌ها"), this);
         m_favOnlyCheck->setCursor(Qt::PointingHandCursor);
         qobject_cast<QVBoxLayout *>(layout())->insertWidget(0, m_favOnlyCheck);
         connect(m_favOnlyCheck, &QCheckBox::toggled, this,
@@ -38,7 +38,7 @@ RestaurantListDialog::RestaurantListDialog(const QString &name, const QString &t
     // round-trip.  Works on top of the launcher's name/type/location
     // filters and the favorites toggle, not instead of them.
     m_searchEdit = new QLineEdit(this);
-    m_searchEdit->setPlaceholderText(QStringLiteral("🔍 جستجو در همین فهرست…"));
+    m_searchEdit->setPlaceholderText(QStringLiteral("جستجو در همین فهرست…"));
     m_searchEdit->setClearButtonEnabled(true);
     qobject_cast<QVBoxLayout *>(layout())->insertWidget(0, m_searchEdit);
 
