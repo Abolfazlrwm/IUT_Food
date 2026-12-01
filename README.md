@@ -15,6 +15,10 @@
 
 *The UI is Persian, the docs are in English. A short فارسی summary lives at the bottom.*
 
+> A standalone landing page lives at [site/index.html](site/index.html) — open it
+> from a checkout or serve the repository root; every asset it references is in
+> this repository.
+
 </div>
 
 ---

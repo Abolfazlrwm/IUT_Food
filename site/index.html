@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IUT-Food — a campus food-ordering system in Qt / C++</title>
+<meta name="description" content="IUT-Food: a Qt / C++17 campus food-ordering system — desktop client, TCP server and SQLite, working end to end. Wallet, coupons, live order tracking, per-order chat, weekly meal plans, TLS.">
+<style>
+  /* ---------- design tokens (matches the app stylesheet) ---------- */
+  :root {
+    --paper: #fafbfc;
+    --ink: #1f2430;
+    --ink-soft: #55606e;
+    --line: #dfe4ea;
+    --accent: #0078d7;
+    --accent-deep: #04519b;
+    --code-bg: #f0f3f6;
+    --mark-bg: #eaf3fb;
+    --sans: -apple-system, "Segoe UI", "Vazirmatn", Tahoma, sans-serif;
+    --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  @font-face {
+    font-family: "Vazirmatn";
+    src: url("../fonts/Vazirmatn-Regular.ttf") format("truetype");
+    font-weight: 400; font-display: swap;
+  }
+  @font-face {
+    font-family: "Vazirmatn";
+    src: url("../fonts/Vazirmatn-Bold.ttf") format("truetype");
+    font-weight: 700; font-display: swap;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #10141a;
+      --ink: #e8eaee;
+      --ink-soft: #9aa4b0;
+      --line: #2a323c;
+      --accent: #4da3e8;
+      --accent-deep: #8ec4ee;
+      --code-bg: #1a212b;
+      --mark-bg: #16222e;
+    }
+  }
+
+  /* ---------- base ---------- */
+  * { box-sizing: border-box; }
+  body {
+    margin: 0 auto; max-width: 56rem; padding: 0 1.25rem 4rem;
+    background: var(--paper); color: var(--ink);
+    font: 400 1.02rem/1.65 var(--sans);
+  }
+  h1, h2, h3 { line-height: 1.25; }
+  h1 { font-size: 2.1rem; margin: 0 0 .4rem; letter-spacing: -.015em; }
+  h2 { font-size: 1.35rem; margin: 3rem 0 .8rem; padding-top: .8rem;
+       border-top: 1px solid var(--line); }
+  h3 { font-size: 1.05rem; margin: 1.6rem 0 .4rem; }
+  p { margin: .7rem 0; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  small, .soft { color: var(--ink-soft); }
+  strong { font-weight: 700; }
+  .rule { border: 0; border-top: 3px solid var(--accent-deep);
+          width: 4.5rem; margin: 1.2rem 0 0; }
+
+  /* ---------- header ---------- */
+  header { padding: 2.6rem 0 0; }
+  .kicker { font-family: var(--mono); font-size: .8rem; letter-spacing: .08em;
+            text-transform: uppercase; color: var(--ink-soft); }
+  nav { margin: 1.4rem 0 0; border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line); padding: .55rem 0; }
+  nav a { margin-right: 1.4rem; font-size: .95rem; }
+  nav a:last-child { margin-right: 0; }
+
+  /* ---------- hero ---------- */
+  .lede { font-size: 1.18rem; max-width: 44rem; }
+
+  /* ---------- code ---------- */
+  pre {
+    background: var(--code-bg); border: 1px solid var(--line);
+    border-radius: 6px; padding: .8rem 1rem; overflow-x: auto;
+    font: .88rem/1.5 var(--mono);
+  }
+  code { font-family: var(--mono); font-size: .88em; }
+  pre code { background: none; padding: 0; }
+  p code, li code, td code {
+    background: var(--code-bg); border-radius: 4px; padding: .1em .35em;
+  }
+
+  /* ---------- app split (two rows, not a card grid) ---------- */
+  table.apps { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+  table.apps th, table.apps td {
+    border: 1px solid var(--line); padding: .6rem .8rem; text-align: left;
+    vertical-align: top;
+  }
+  table.apps th { background: var(--mark-bg); font-weight: 700; }
+  table.apps td:first-child { white-space: nowrap; font-family: var(--mono);
+                              font-size: .9rem; }
+
+  /* ---------- features ---------- */
+  dl.features { margin: 1rem 0 0; }
+  dl.features dt { font-weight: 700; margin-top: 1rem; }
+  dl.features dd { margin: .2rem 0 0 0; color: var(--ink-soft); }
+
+  /* ---------- media ---------- */
+  figure { margin: 1.6rem 0; }
+  figure img { max-width: 100%; border: 1px solid var(--line);
+               border-radius: 6px; height: auto; }
+  figcaption { font-size: .85rem; color: var(--ink-soft); margin-top: .45rem; }
+  .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  @media (max-width: 46rem) { .shots { grid-template-columns: 1fr; } }
+
+  /* ---------- persian block ---------- */
+  .fa { direction: rtl; text-align: right; font-family: "Vazirmatn", Tahoma, sans-serif;
+        line-height: 1.95; }
+  .fa h2 { letter-spacing: 0; }
+
+  /* ---------- footer ---------- */
+  footer { margin-top: 3rem; border-top: 1px solid var(--line);
+           padding-top: 1rem; font-size: .9rem; color: var(--ink-soft); }
+</style>
+</head>
+<body>
+
+<header>
+  <p class="kicker">IUT-Food &middot; Qt / C++17 &middot; MIT</p>
+  <h1>The campus kitchen, from button click to database row.</h1>
+  <hr class="rule">
+  <p class="lede">
+    IUT-Food is a food-ordering platform for university students — a Qt desktop
+    client, a TCP server and SQLite, designed together so the whole round trip
+    (browse &rarr; cart &rarr; wallet &rarr; live tracking &rarr; chat) actually works
+    offline-first and end to end. Built as a software-engineering course
+    project at <strong>Isfahan University of Technology</strong>.
+  </p>
+  <nav>
+    <a href="https://github.com/Abolfazlrwm/IUT_Food">Repository</a>
+    <a href="https://github.com/Abolfazlrwm/IUT_Food/releases">Downloads</a>
+    <a href="https://github.com/Abolfazlrwm/IUT_Food/blob/main/docs/PROTOCOL.md">Protocol</a>
+    <a href="https://github.com/Abolfazlrwm/IUT_Food/blob/main/docs/ARCHITECTURE.md">Architecture</a>
+    <a href="https://github.com/Abolfazlrwm/IUT_Food/blob/main/docs/DEMO.md">Demo tour</a>
+  </nav>
+</header>
+
+<h2>Two programs, one wire</h2>
+<table class="apps">
+  <tr><th>Program</th><th>What it does</th></tr>
+  <tr>
+    <td>iut-food-client</td>
+    <td>Customers browse and search restaurants, order and pay from a wallet,
+        redeem coupons, track orders live and chat inside the order's private
+        room. Restaurant owners manage menu, weekly plan and the confirm-to-ship
+        dashboard. Admins moderate users, coupons, reports and server health —
+        with CSV export of everything.</td>
+  </tr>
+  <tr>
+    <td>iut-food-server</td>
+    <td>A console TCP server (newline-delimited JSON) that owns the remote
+        database, authenticates sessions, enforces roles and ownership,
+        rate-limits the wire and routes order events to exactly the sessions
+        involved — one cafeteria's traffic never reaches another.</td>
+  </tr>
+</table>
+
+<h2>What is actually in it</h2>
+<dl class="features">
+  <dt>Ordering with rules that hold</dt>
+  <dd>Cart, wallet or cash payment, percent and fixed coupons with limits and
+      expiry, an order pipeline (<code>placed &#8594; confirmed &#8594; shipped &#8594; delivered</code>)
+      pushed live to the two parties involved, and reservations for a future
+      pickup slot checked against the restaurant's published weekly meal plan —
+      a dish the kitchen does not serve that weekday is refused, with the day's
+      Persian name.</dd>
+  <dt>Private order rooms</dt>
+  <dd>Every order has one chat room with exactly two members: the buyer and the
+      kitchen. The server stamps the sender's name itself and refuses everyone
+      else, admins included.</dd>
+  <dt>Security that is tested, not claimed</dt>
+  <dd>Salted PBKDF2-HMAC-SHA256 password storage verified against the official
+      RFC vectors, 256-bit session tokens with a sliding idle lifetime, TLS
+      transport with certificate errors fatal by default, per-connection token-bucket
+      rate limiting, account lockout after five failed logins, a JSONL audit trail
+      and rolling <code>VACUUM INTO</code> backups. The honest caveats are written
+      down too, in <a href="https://github.com/Abolfazlrwm/IUT_Food/blob/main/SECURITY.md">SECURITY.md</a>.</dd>
+  <dt>Operations</dt>
+  <dd>Prometheus <code>/metrics</code> endpoint, Docker image with a green
+      <code>HEALTHCHECK</code>, rotating file logs, graceful shutdown, and a
+      one-command demo script that seeds a fresh database and restores yours
+      afterwards.</dd>
+</dl>
+
+<h2>Run it in 60 seconds</h2>
+<pre><code>git clone https://github.com/Abolfazlrwm/IUT_Food.git
+cd IUT_Food
+scripts/run_demo.sh    # builds if needed, seeds a fresh demo DB, starts server + client</code></pre>
+<p class="soft">
+  Log in as <code>demo_customer / 123456</code>, order from
+  <code dir="rtl">پیتزا پاردیس</code>, pay with coupon <code>WELCOME20</code> — then open a
+  second client as the restaurant and watch the tracker move.
+  The full click-by-click tour: <a href="https://github.com/Abolfazlrwm/IUT_Food/blob/main/docs/DEMO.md">docs/DEMO.md</a>.
+</p>
+<figure>
+  <img src="../docs/images/demo.gif" alt="Animated walk-through of the client: ordering, live tracking, wallet" loading="lazy">
+  <figcaption>Captured from the real windows — the gallery is regenerated from the sources by <code>scripts/screenshot_driver.cpp</code>.</figcaption>
+</figure>
+
+<h2>Real screenshots</h2>
+<div class="shots">
+  <figure>
+    <img src="../docs/screenshots/06_checkout.webp" alt="Checkout dialog with coupon and wallet payment" loading="lazy">
+    <figcaption>Checkout with coupon + wallet (light theme).</figcaption>
+  </figure>
+  <figure>
+    <img src="../docs/screenshots/11_client_dark.webp" alt="Customer workspace in dark theme" loading="lazy">
+    <figcaption>Customer workspace, dark theme — switched live, no restart.</figcaption>
+  </figure>
+</div>
+<p class="soft">The whole gallery: <a href="https://github.com/Abolfazlrwm/IUT_Food/tree/main/docs/screenshots">docs/screenshots</a>.</p>
+
+<h2>Downloads</h2>
+<p>
+  Every release builds native artifacts from the tagged sources on CI —
+  <a href="https://github.com/Abolfazlrwm/IUT_Food/releases/latest">Windows zip, Linux tarball + deb, macOS dmg, Android APK</a> —
+  each checksummed and carrying the same brand icon. The same sources also
+  build the Docker image:
+</p>
+<pre><code>docker compose up    # serves on 1234, HEALTHCHECK reports healthy</code></pre>
+
+<h2>How it is engineered</h2>
+<p>
+  The business rules live in <code>src/common</code> and are covered by
+  <strong>17 Qt Test suites</strong>; the wire protocol is exercised end to end by an
+  <strong>81-check smoke test</strong> that CI runs on Ubuntu and Windows, a second
+  time over TLS, plus an ASan/UBSan build, a distro-Qt build and the Docker leg.
+  Measured latency/throughput numbers live in
+  <a href="https://github.com/Abolfazlrwm/IUT_Food/blob/main/docs/benchmark-results.json">docs/benchmark-results.json</a>
+  with the harness (<code>scripts/benchmark.py</code>) beside them — every number
+  in these docs points at a file you can re-run.
+</p>
+<p class="soft">
+  Maps and references: <a href="https://github.com/Abolfazlrwm/IUT_Food/blob/main/docs/ARCHITECTURE.md">ARCHITECTURE.md</a> &middot;
+  <a href="https://github.com/Abolfazlrwm/IUT_Food/blob/main/docs/PROTOCOL.md">PROTOCOL.md</a> &middot;
+  <a href="https://github.com/Abolfazlrwm/IUT_Food/blob/main/docs/METRICS.md">METRICS.md</a> &middot;
+  <a href="https://github.com/Abolfazlrwm/IUT_Food/blob/main/docs/COMPARISON.md">COMPARISON.md</a> (what the neighbours do better, honestly)
+</p>
+
+<section class="fa">
+  <h2 dir="rtl">به فارسی</h2>
+  <p dir="rtl">
+    <strong>IUT-Food</strong> یک سامانه سفارش غذای دانشگاهی است که با Qt و C++17
+    ساخته شده: کلاینت گرافیکی برای مشتری، رستوران و مدیر، و یک سرور TCP که
+    پایگاه‌داده را نگه می‌دارد و رویدادهای سفارش را فقط بین طرفین همان سفارش
+    رد و بدل می‌کند. کیف پول و کد تخفیف، رهگیری زندهٔ سفارش، گفت‌وگوی خصوصی هر
+    سفارش و «برنامهٔ هفتگی» هر رستوران از امکانات آن است؛ رمزها با PBKDF2 ذخیره
+    می‌شوند، نشست‌ها توکن ۲۵۶بیتی دارند و اتصال پیش‌فرض با TLS است. رابط کاربری
+    کاملاً فارسی و راست‌به‌چپ است و داده‌های نمونه در اولین اجرا ساخته می‌شوند.
+  </p>
+  <p dir="rtl">
+    اجرای آزمایشی در یک دستور: <code dir="ltr">scripts/run_demo.sh</code> — و برای بسته‌های
+    آماده، صفحهٔ <a href="https://github.com/Abolfazlrwm/IUT_Food/releases">Releases</a>.
+  </p>
+</section>
+
+<footer>
+  <p>
+    Code: <strong>MIT</strong> &middot; Typeface: Vazirmatn (SIL OFL 1.1) &middot;
+    A student project that is meant to be poked at —
+    <a href="https://github.com/Abolfazlrwm/IUT_Food/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>
+    shows how, and issues are welcome.
+  </p>
+</footer>
+
+</body>
+</html>
