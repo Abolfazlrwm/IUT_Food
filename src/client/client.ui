@@ -46,7 +46,7 @@
     <item>
      <widget class="QLineEdit" name="searchLineEdit">
       <property name="placeholderText">
-       <string>🔍  نام رستوران مورد نظر را جست‌وجو کنید…</string>
+       <string>نام رستوران مورد نظر را جست‌وجو کنید…</string>
       </property>
      </widget>
     </item>
