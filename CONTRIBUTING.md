@@ -1,6 +1,6 @@
 # Contributing to IUT-Food
 
-First off — thanks for poking at a student project! 🎉
+First off — thanks for poking at a student project!
 
 ## Getting started
 
@@ -13,7 +13,7 @@ cmake --preset linux-release        # windows-release on Windows
 cmake --build build/linux-release -j
 ./build/linux-release/iut-food-server &      # terminal 1
 ./build/linux-release/iut-food-client        # terminal 2
-python3 scripts/smoke_test.py                # 50+ end-to-end checks
+python3 scripts/smoke_test.py                # 81 end-to-end checks
 ```
 
 Plain CMake (`cmake -B build -DCMAKE_BUILD_TYPE=Release`) and qmake
@@ -38,7 +38,11 @@ database start the server with `--no-demo-data` instead.
    - Every class gets a short `/*! ... */` doc comment explaining *why*
    - Parameterised SQL only — never concatenate user input into a query
    - `.clang-format` and `.clang-tidy` encode the baseline; run
-     `clang-format -i` on touched files so reflows don't churn diffs
+     `clang-format -i` on touched files so reflows don't churn diffs —
+     CI runs the same pinned formatter with `--dry-run -Werror` as a
+     gate, and its two RTL-safety settings (`BreakStringLiterals: false`,
+     `SortIncludes: Never`) mean your string content and include order
+     stay exactly as you wrote them
 3. **Canonical order states** come from `src/common/orderstatus.h`; never
    invent new status strings in UI code.
 4. **One version, one place.** The release number lives only in

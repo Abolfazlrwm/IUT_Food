@@ -19,9 +19,9 @@ client window stops the demo and restores your database.
 1. **Launcher** — three doors: customer, restaurant dashboard, admin.
    Hover them: each explains itself. `F1` opens About, `Ctrl+Q` quits.
 2. **Customer** — sign in as `demo_customer / 123456`. The status bar
-   now pins two facts permanently: the link state (`متصل به سرور 🟢`,
-   with a `🔒TLS` badge on encrypted sessions) and the server release
-   (`سرور v2.8.0`) that the login handshake announced.
+   now pins two facts permanently: the link state (`متصل به سرور`,
+   which reads `متصل به سرور (TLS)` on encrypted sessions) and the
+   server release (`سرور v2.13.0`) that the login handshake announced.
 3. **Browse & order** — type in the search box (`Ctrl+F` jumps into it),
    filter by cuisine or campus zone, open a menu, add food to the cart,
    check out and pay **from the wallet**. The live tracker opens by
@@ -31,10 +31,23 @@ client window stops the demo and restores your database.
    `kebab_hafez / 123456`. Confirm the order you just placed and watch
    the customer's tracker move in real time — the push notification
    crosses the wire between two independent processes.
-5. **Admin** — sign in as `admin / admin123`: approve the pending
+5. **The order's private chat** — from the customer's profile open the
+   order (سفارش‌ها): the tracker page now renders the kitchen's
+   replies inline.  On the restaurant side the گفت‌وگو tab grew an
+   order picker (سفارش #id — status): pick the order, type a line, and
+   it lands in the customer's window.  A third client logged in as
+   anyone else — admin included — is refused with `forbidden` and
+   hears nothing: the room has exactly two members.
+6. **Weekly plan + reservation** — in the restaurant panel open
+   **برنامه هفتگی منو** and tick the dishes each weekday serves; then
+   in checkout tick **رزرو برای زمان دیگر**, pick a slot on a day the
+   plan does not serve, and watch the server refuse the order with the
+   day's Persian name.  Pick a served day and the reservation is
+   accepted and shown on both dashboards.
+7. **Admin** — sign in as `admin / admin123`: approve the pending
    restaurant, browse the live reports, and try the **CSV export**
    buttons (RFC 4180 + UTF-8 BOM, so Persian headers survive Excel).
-6. **Dark mode** — the theme switch lives in the toolbar/menu bar of
+8. **Dark mode** — the theme switch lives in the toolbar/menu bar of
    every window and persists across restarts.
 
 ## Variants
@@ -46,8 +59,9 @@ scripts/run_demo.sh --no-client  # server only, for the two-terminal tour
 ```
 
 With `--tls` the login dialog opens with TLS already ticked and the
-status bar badge turns `🔒TLS` — the wire is now encrypted (self-signed
-demo certificate from `scripts/generate_certs.sh`, development only).
+status bar reads `متصل به سرور (TLS)` — the wire is now encrypted
+(self-signed demo certificate from `scripts/generate_certs.sh`,
+development only).
 
 With `--metrics` the server answers Prometheus scrapes on port 9101:
 
@@ -55,7 +69,7 @@ With `--metrics` the server answers Prometheus scrapes on port 9101:
 $ curl -s 127.0.0.1:9101/metrics | head -4
 # HELP iutfood_build_info Build metadata
 # TYPE iutfood_build_info gauge
-iutfood_build_info{version="2.8.0",qt="6.8.3"} 1
+iutfood_build_info{version="2.13.0",qt="6.8.3"} 1
 ```
 
 Scrape config and the full metric reference: [METRICS.md](METRICS.md).
