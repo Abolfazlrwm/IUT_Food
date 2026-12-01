@@ -24,6 +24,11 @@ class ConnectionHandler : public QObject
 {
     Q_OBJECT
 public:
+    //! v2.13: the user id this connection logged in as (-1 before the
+    //! first successful login).  The Server reads it to route per-order
+    //! notifications to exactly the sessions that may see them.
+    int loggedUserId() const { return m_loggedUserId; }
+
     //! Requests larger than this are dropped and the connection closed;
     //! the newline-delimited protocol never legitimately needs them.
     static constexpr int MaxMessageBytes = 64 * 1024;
@@ -47,9 +52,14 @@ public:
 
 signals:
     void disconnected(ConnectionHandler *handler);
-    //! Chat message (or any notification) that should reach other clients.
-    void broadcastRequested(ConnectionHandler *origin, const QJsonObject &message);
-    //! Emitted after update_order_status so other sessions stay in sync.
+    //! v2.13: a notification that must reach only the sessions of the
+    //! listed user ids - the parties of an order.  The Server does the
+    //! fan-out; \p origin is skipped because it already knows.
+    void notificationForOrderParties(const QList<int> &userIds,
+                                     const QJsonObject &message,
+                                     ConnectionHandler *origin);
+    //! Emitted after update_order_status; the Server delivers it to the
+    //! order's parties only (customer + restaurant).
     void orderStatusChanged(int orderId, const QString &newStatus, ConnectionHandler *origin);
 
 private slots:
@@ -88,6 +98,7 @@ private:
     ServerStats *m_stats;          //!< shared across all connections
     LoginThrottle *m_loginThrottle; //!< v2.10: shared account lockout
     RateLimiter m_limiter;         //!< per-connection request budget
+    int m_loggedUserId = -1;       //!< v2.13: identity used for targeted routing
 };
 
 #endif // CONNECTIONHANDLER_H

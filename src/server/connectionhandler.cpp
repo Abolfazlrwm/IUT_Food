@@ -271,6 +271,11 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             response[QLatin1String("expires_in")] =
                 int(m_sessions->lifetimeMs() / 1000);
         }
+        // v2.13: remember who this connection belongs to - the Server
+        // routes per-order notifications by it, so a chat message or an
+        // order event reaches exactly the parties that may see it.
+        if (success)
+            m_loggedUserId = userId;
         // v2.5: both login outcomes hit the audit trail - the failed
         // ones are the interesting half for a security reviewer.
         AUDIT(success ? QStringLiteral("login_ok") : QStringLiteral("login_failed"),
@@ -289,6 +294,7 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
     if (command == QLatin1String("logout")) {
         response[QLatin1String("success")] =
             m_sessions->revoke(request.value(QLatin1String("token")).toString());
+        m_loggedUserId = -1; // the connection is anonymous again
         AUDIT(QStringLiteral("logout"), session.username,
               QJsonObject({{QStringLiteral("ip"), peerAddress()}}));
         sendJson(response);
@@ -838,31 +844,91 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         sendJson(response);
     }
 
-    // ---------------------------- broadcasts -----------------------------
+    // ------------------- per-order rooms (v2.13) -------------------------
     else if (command == QLatin1String("notify_order_placed")) {
         // Clients write the order to the shared database themselves; this
-        // command only tells the other sessions about it.  (The old flow
+        // command only tells the restaurant about it.  (The old flow
         // re-inserted the order through place_order and duplicated rows.)
+        // v2.13: the push goes to the restaurant that owns the order and
+        // to nobody else, and every field is read back from the row the
+        // client just wrote - the caller's copy of the numbers is never
+        // trusted, so a forged announcement cannot reach other users.
+        const int orderId = request.value(QLatin1String("order_id")).toInt();
+        if (orderId <= 0) {
+            response[QLatin1String("success")] = false;
+            response[QLatin1String("error")] = QLatin1String("order_not_found");
+            sendJson(response);
+            return;
+        }
+        QSqlQuery order = m_dbHandler->getOrderDetails(orderId);
+        if (!order.next()) {
+            response[QLatin1String("success")] = false;
+            response[QLatin1String("error")] = QLatin1String("order_not_found");
+            sendJson(response);
+            return;
+        }
+        const int customerId =
+            order.value(QLatin1String("customer_id")).toInt();
+        const int restaurantId =
+            order.value(QLatin1String("restaurant_id")).toInt();
+        if (customerId != session.userId) {
+            forbid(response, "Only the order's own customer can announce it.");
+            return;
+        }
         QJsonObject note;
         note[QLatin1String("type")] = QLatin1String("new_order_notification");
-        QJsonObject data;
-        for (const QString &key : { QStringLiteral("order_id"), QStringLiteral("restaurant_id"),
-                                    QStringLiteral("total_price") })
-            data[key] = request.value(key);
-        // Stamped by the server from the authenticated session - clients
-        // cannot spoof someone else's name into restaurant dashboards.
-        data[QLatin1String("customer")] = session.username;
-        note[QLatin1String("data")] = data;
-        emit broadcastRequested(this, note); // no direct reply
+        note[QLatin1String("data")] = QJsonObject{
+            {QStringLiteral("order_id"), orderId},
+            {QStringLiteral("restaurant_id"), restaurantId},
+            {QStringLiteral("total_price"),
+             order.value(QLatin1String("total_price")).toDouble()},
+            // Stamped by the server from the authenticated session - clients
+            // cannot spoof someone else's name into restaurant dashboards.
+            {QStringLiteral("customer"), session.username}};
+        response[QLatin1String("success")] = true;
+        sendJson(response);
+        emit notificationForOrderParties(QList<int>{restaurantId}, note, this);
     }
 
     else if (command == QLatin1String("send_chat_message")) {
+        // v2.13: chat is a per-order room.  The order has to exist, the
+        // sender has to be its customer or its restaurant, and the
+        // server - never the client - names the sender on the wire.
+        const int orderId = request.value(QLatin1String("order_id")).toInt();
+        if (orderId <= 0) {
+            response[QLatin1String("success")] = false;
+            response[QLatin1String("error")] = QLatin1String("order_not_found");
+            sendJson(response);
+            return;
+        }
+        QSqlQuery order = m_dbHandler->getOrderDetails(orderId);
+        if (!order.next()) {
+            response[QLatin1String("success")] = false;
+            response[QLatin1String("error")] = QLatin1String("order_not_found");
+            sendJson(response);
+            return;
+        }
+        const int customerId =
+            order.value(QLatin1String("customer_id")).toInt();
+        const int restaurantId =
+            order.value(QLatin1String("restaurant_id")).toInt();
+        if (session.userId != customerId && session.userId != restaurantId) {
+            forbid(response,
+                   "Chat is private to the order's customer and restaurant.");
+            return;
+        }
         QJsonObject chatMsg;
-        chatMsg[QLatin1String("type")] = QLatin1String("new_chat_message_notification");
-        QJsonObject payload = request;
-        payload.remove(QLatin1String("token"));
-        chatMsg[QLatin1String("data")] = payload;
-        emit broadcastRequested(this, chatMsg); // no direct reply
+        chatMsg[QLatin1String("type")] =
+            QLatin1String("new_chat_message_notification");
+        chatMsg[QLatin1String("data")] = QJsonObject{
+            {QStringLiteral("order_id"), orderId},
+            {QStringLiteral("sender"), session.username},
+            {QStringLiteral("message_text"),
+             request.value(QLatin1String("message_text")).toString()}};
+        response[QLatin1String("success")] = true;
+        sendJson(response);
+        emit notificationForOrderParties(
+            QList<int>{customerId, restaurantId}, chatMsg, this);
     }
 
     // --------------------------- unknown command -------------------------
