@@ -1,7 +1,7 @@
 # IUT-Food vs. the neighbours
 
 Honest field notes from a review pass over the products this project
-compete with, written while planning v2.10.0.  The point was not to
+compete with, written while planning v2.10.0. The point was not to
 clone anyone - it was to find out what a reviewer would miss next to
 the tools they already use, and to ship the parts that make sense for
 a self-contained client/server desktop-and-phone application.
@@ -35,6 +35,7 @@ table, kiosk mode, meal-plan integration.
 | Instant search inside the restaurant list and menus | delivery apps | **shipped in v2.10** - live, ZWNJ-tolerant, no extra round-trips |
 | Account lockout on repeated failed logins | university suites | **shipped in v2.10** - 5 failures → 10-minute cooldown, audited |
 | Scheduled reservations with pickup slots | university suites | **shipped in v2.11** - reserve up to a week ahead, 30-minute minimum lead, validated server-side |
+| Weekly meal-plan templates | university suites | **shipped in v2.12** - per-weekday dish grid published by each kitchen, reservations checked against it on both ends |
 | QR / table ordering | campus SaaS | out of scope for a client/server app without kiosk hardware |
 | Wallet top-up through a bank gateway | both | out of scope - no PSP to test against; `charge_wallet` stays admin-op |
 
@@ -75,8 +76,11 @@ and none of the commercial systems can offer it.
 - ~~**Scheduled reservations**~~ - **shipped in v2.11**: the checkout
   grew a "رزرو برای زمان دیگر" picker, the server validates the slot
   (30-minute lead, one-week horizon) and every dashboard shows the
-  reserved pickup time.  Meal-plan templates (the suites' fixed weekly
-  menus with per-day dishes) stay on the list.
+  reserved pickup time.
+- ~~**Meal-plan templates**~~ - **shipped in v2.12**: each kitchen
+  publishes its week (the suites' fixed per-day menus) and scheduled
+  reservations are checked against it - on the wire (`set_meal_plan`/
+  `get_meal_plan`, `off_plan` error) and in the desktop checkout.
 - **Nutrition / allergen tags** on menu items - easy schema work,
   unglamorous UI, still worth doing.
 - **Android push notifications** - currently the client polls while

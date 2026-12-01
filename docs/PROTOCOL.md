@@ -11,9 +11,9 @@ every response is one line ending with `\n`.
   sent **without** a matching request — the client dispatches them by
   their `type` field.
 - Since **v2.2** every command except `login` must carry the session
-  token issued by the server (see §1).  Since **v2.7** the exception
-  list has exactly one more member: the unauthenticated `ping` probe.  Since **v2.7** the exception
-  list has exactly one more member: the unauthenticated `ping` probe.  Since **v2.7** the exception
+  token issued by the server (see §1). Since **v2.7** the exception
+  list has exactly one more member: the unauthenticated `ping` probe. Since **v2.7** the exception
+  list has exactly one more member: the unauthenticated `ping` probe. Since **v2.7** the exception
   list has exactly one more member: the unauthenticated `ping` probe.
 
 ---
@@ -23,12 +23,12 @@ every response is one line ending with `\n`.
 The wire protocol is **session-token authenticated**. `login` is the
 only unauthenticated data command; a successful login mints a 256-bit
 token (32 bytes from the OS CSPRNG, hex-encoded) that represents the
-signed-in identity `(user_id, role, username)`.  (The `ping` probe of
+signed-in identity `(user_id, role, username)`. (The `ping` probe of
 v2.7 needs no session either - it exchanges no credentials.)
 
 ### `ping` (v2.7, unauthenticated)
 The liveness probe behind `--healthcheck`, Docker `HEALTHCHECK` and
-load balancers.  No session, no arguments; the answer names the
+load balancers. No session, no arguments; the answer names the
 running release so a plain probe doubles as a compatibility check.
 ```json
 → {"command": "ping"}
@@ -37,7 +37,7 @@ running release so a plain probe doubles as a compatibility check.
    "server_time": 1763475900123}
 ```
 `server_time` is the server clock in epoch milliseconds — cheap way
-for a client to sanity-check its own clock.  Everything else in this
+for a client to sanity-check its own clock. Everything else in this
 section (except `login`) requires a session token.
 
 ### `login`
@@ -58,9 +58,9 @@ section (except `login`) requires a session token.
   The window is **sliding**: each accepted request refreshes it.
 - `server_version` (v2.7) — the running release on every login reply.
 - `client_version` (v2.7, optional request field) — lets the client
-  report itself.  When its **major** version is older than the
+  report itself. When its **major** version is older than the
   server's, the reply carries `"warning": "outdated_client"`; login
-  still succeeds and minor-version drift is tolerated silently.  The
+  still succeeds and minor-version drift is tolerated silently. The
   field is optional — older clients that never send it are unaffected.
 - **Account lockout (v2.10)** — after **5 consecutive failed logins**
   for the same username, further attempts for the next **10 minutes**
@@ -72,7 +72,7 @@ section (except `login`) requires a session token.
   The throttle is shared across all connections, so reconnecting does
   not reset the count; a successful login resets it, attempts made
   while locked do not extend the cooldown, and other usernames are
-  never affected.  Each refused attempt lands in the audit trail as
+  never affected. Each refused attempt lands in the audit trail as
   `login_throttled`.
 - Passwords are stored as salted PBKDF2-HMAC-SHA256 on the server
   (30 000 iterations); the raw password is only ever visible on the
@@ -157,6 +157,36 @@ Filters are optional; the literal values `"همه"` / `"All"` / `""` mean
 ```
 `update_menu_item` and `delete_menu_item` address the dish by `"id"`.
 
+### `set_meal_plan` (v2.12)
+Publishes the restaurant's **weekly meal plan** — the campus suites'
+"which dish on which day" grid — replacing the whole week in one
+transaction. Only the restaurant itself may publish its plan; the
+plan is a flat array of `{weekday, food_id}` rows. Weekdays are
+Saturday-based: `0=شنبه … 6=جمعه`; a weekday with no rows means the
+kitchen does not serve that day (scheduled reservations for it are
+refused, see §3).
+```json
+→ {"command": "set_meal_plan", "restaurant_id": 4,
+   "plan": [{"weekday": 0, "food_id": 5}, {"weekday": 2, "food_id": 5}]}
+
+← {"type": "response", "command": "set_meal_plan", "success": true}
+```
+A plan with an out-of-range weekday or the same dish twice on one day
+answers `success: false` and touches nothing. Publishing is audited as
+`meal_plan_updated`.
+
+### `get_meal_plan` (v2.12)
+Any session may read a plan; rows carry the dish name and current
+price. `"published": false` marks a restaurant that never set one.
+```json
+→ {"command": "get_meal_plan", "restaurant_id": 4}
+
+← {"type": "response", "command": "get_meal_plan", "success": true,
+   "published": true,
+   "data": [{"weekday": 0, "food_id": 5, "name": "پیتزا پپرونی",
+             "price": 320000.0}]}
+```
+
 ## 3. Ordering
 
 Order states move through the canonical machine
@@ -203,6 +233,13 @@ instead of an order-now request:
 - the canonical slot rides on the order row and comes back in
   `get_orders` / `get_orders_for_restaurant`; ordinary orders carry no
   `scheduled_for`
+- since v2.12 a reservation also aims at the restaurant's **weekly meal
+  plan**: when the kitchen published one, every ordered dish must be
+  ticked for the pickup weekday. A dish the kitchen does not serve
+  that day answers `success: false` + `"error": "off_plan"` with the
+  day's Persian name and the offending dishes in the `"message"` —
+  before any row is written. A kitchen without a published plan keeps
+  serving its whole menu
 - the desktop checkout exposes the same rules through a calendar picker
   clamped to the valid window (`checkoutdialog.cpp`)
 
@@ -384,7 +421,7 @@ below `min_order`.
 ```json
 → {"command": "validate_coupon", "code": "welcome20", "total": 410000}
 ← {"type": "response", "command": "validate_coupon", "ok": true,
-   "discount": 82000, "coupon_id": 1, "message": "کد تخفیف اعمال شد 🎉"}
+   "discount": 82000, "coupon_id": 1, "message": "کد تخفیف اعمال شد "}
 ```
 Codes are case-insensitive (normalized to upper-case on both sides).
 
@@ -403,7 +440,8 @@ Authentication/authorization failures (v2.2) answer with
 | `error` | Meaning | Typical cause |
 |---|---|---|
 | `unauthorized` | no valid session | token missing, forged or expired; also after `logout` |
-| `forbidden` | session lacks role/ownership | customer calling an admin command, touching a foreign wallet, editing another profile… |
+| `forbidden` | session lacks role/ownership | customer calling an admin command, touching a foreign wallet, editing another profile, publishing another restaurant's meal plan… |
+| `off_plan` (v2.12) | dish not on that day's meal plan | scheduled order for a weekday the kitchen does not serve the dish |
 
 ## 10. Connection guards (v2.1)
 
@@ -448,7 +486,7 @@ The server protects itself per TCP connection:
 
 The framing is byte-identical with and without TLS: the JSON lines of
 this document are simply wrapped inside a standard TLS 1.2/1.3 channel
-instead of raw TCP.  The server listener stays on the **same port**;
+instead of raw TCP. The server listener stays on the **same port**;
 when it runs with a certificate it accepts *only* TLS connections (a
 plain-text client is disconnected during the handshake, never answered
 in the clear).
@@ -472,7 +510,7 @@ iut-food-server --tls-cert certs/server.crt --tls-key certs/server.key
 `scripts/generate_certs.sh` creates a self-signed pair
 (`certs/server.crt` + `certs/server.key`) with
 `subjectAltName=DNS:localhost,IP:127.0.0.1` — exactly what modern TLS
-stacks require for a loopback demo.  For real deployments use a
+stacks require for a loopback demo. For real deployments use a
 CA-signed certificate and keep the key out of any shared folder.
 
 ### Client side
@@ -480,7 +518,7 @@ CA-signed certificate and keep the key out of any shared folder.
 The login dialog has a connection section: server address, port, a
 **رمزگذاری TLS** switch and a **پذیرش گواهی self-signed** consent
 checkbox (off = the handshake aborts and the certificate error is
-shown).  Both switches persist via `QSettings`; the JSON wire format,
+shown). Both switches persist via `QSettings`; the JSON wire format,
 session tokens and the smoke suite (`scripts/smoke_test.py --tls`) are
 identical to plain mode.
 
@@ -490,7 +528,7 @@ identical to plain mode.
 `tests/certs/*.pem` fixtures and verifies: the handshake presents the
 expected certificate, login + wallet round-trips stay encrypted, a chat
 broadcast reaches a second TLS client, and a plain-text client is
-rejected.  The suite skips itself when the Qt build has no TLS backend.
+rejected. The suite skips itself when the Qt build has no TLS backend.
 
 ## 13. Server logging (v2.4)
 
@@ -526,7 +564,7 @@ and TLS handshakes are `info`, rate-limit / frame-cap rejections are
 `SIGTERM` / `SIGINT` / Ctrl+C / `docker stop` are handled as a shutdown
 request: the listener closes, every connected client receives a final
 `{"type":"server_shutdown"}` notification before its socket closes, and the
-process exits with code 0.  Clients treat the note like any other
+process exits with code 0. Clients treat the note like any other
 notification (unknown types are ignored), so older clients simply see the
 connection end.
 
@@ -552,10 +590,10 @@ iut-food-server --db /data/iut_food.db --backup-dir /data/backups \
 Snapshots are produced with SQLite's `VACUUM INTO`, which takes a
 consistent read snapshot of the WAL database and writes it fully
 compacted, so every file is a valid database that opens even while the
-server is running.  Names are `iut_food-backup-YYYYMMDD-HHMMSS-zzz.db`
+server is running. Names are `iut_food-backup-YYYYMMDD-HHMMSS-zzz.db`
 (zero-padded, millisecond resolution), and one final snapshot is taken
 during the graceful shutdown, so `docker stop` never loses more than a
-minute of data.  Every snapshot attempt is logged (`[info] backup:` on
+minute of data. Every snapshot attempt is logged (`[info] backup:` on
 success, `[warning] backup:` on failure); a failed backup never stops
 the server.
 
@@ -584,5 +622,5 @@ compact JSON object per line (rotated at 5 MiB, 3 generations kept):
 
 Every record carries `ts` (server local time, millisecond precision),
 `kind`, `actor` (username or `?`) and, when available, `extra.ip` — the
-client address.  The file is plain JSON Lines, so `jq 'select(.kind ==
+client address. The file is plain JSON Lines, so `jq 'select(.kind ==
 "login_failed")' audit.jsonl` is already a working security report.
