@@ -1,0 +1,64 @@
+name: Publish server image to ghcr.io
+
+# The same Dockerfile that CI smoke-tests on every push gets published
+# here, but only deliberately: a manual dispatch, or a published GitHub
+# release.  The image is healthchecked before it is pushed - nothing
+# unhealthy leaves the pipeline.
+#
+# After the first run, pull with:
+#   docker pull ghcr.io/abolfazlrwm/iut-food-server:latest
+
+on:
+  workflow_dispatch: {}
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    name: Build, healthcheck and push
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Resolve the version and the lowercase owner
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          if [ -n "${{ github.event.release.tag_name }}" ]; then
+            VERSION="${{ github.event.release.tag_name }}"
+          else
+            VERSION="v$(grep -oP '(?<=IUT_FOOD_VERSION ")[^"]+' src/common/version.h)"
+          fi
+          echo "OWNER=$OWNER" >> "$GITHUB_ENV"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "IMAGE=ghcr.io/$OWNER/iut-food-server" >> "$GITHUB_ENV"
+
+      - name: Log in to ghcr.io
+        run: echo "${{ github.token }}" | docker login ghcr.io -u "$OWNER" --password-stdin
+
+      - name: Build the image
+        run: |
+          docker build -t "$IMAGE:$VERSION" -t "$IMAGE:latest" .
+
+      - name: Healthcheck before push
+        run: |
+          docker run -d --name iut-hc "$IMAGE:latest"
+          STATUS=starting
+          for i in $(seq 1 12); do
+            STATUS=$(docker inspect --format '{{.State.Health.Status}}' iut-hc 2>/dev/null || echo starting)
+            echo "health: $STATUS"
+            [ "$STATUS" = "healthy" ] && break
+            sleep 5
+          done
+          docker logs iut-hc 2>&1 | tail -5
+          docker rm -f iut-hc > /dev/null
+          [ "$STATUS" = "healthy" ] || { echo "container never went healthy"; exit 1; }
+
+      - name: Push both tags
+        run: |
+          docker push "$IMAGE:$VERSION"
+          docker push "$IMAGE:latest"
