@@ -72,8 +72,10 @@ package.json
 /scripts/fix_toc_duplicate.py
 /scripts/gen_report_*.py
 /scripts/gen_report_*.js
+/scripts/gen_signing_key.py
 /scripts/merge_report.py
 /scripts/patch_docx_footers.py
+/scripts/poll_run_*.py
 /scripts/vercel_deploy.py
 /scripts/report_*.pdf
 /scripts/report_*.html
