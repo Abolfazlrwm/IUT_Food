@@ -799,6 +799,38 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         response[QLatin1String("success")] = true;
         response[QLatin1String("data")] = data;
         sendJson(response);
+    } else if (command == QLatin1String("search_foods")) {
+        // v2.14: global dish search - "who serves X?" answered across
+        // every approved kitchen in one command.  A read, so any
+        // signed-in role may ask; each row travels with its kitchen's
+        // id and display name so the client can fill the cart straight
+        // from the results.
+        const QString needle = request.value(QLatin1String("query")).toString().trimmed();
+        if (needle.isEmpty()) {
+            response[QLatin1String("success")] = false;
+            response[QLatin1String("error")] = QLatin1String("empty_query");
+            response[QLatin1String("message")] = QStringLiteral("Type something to search for.");
+            sendJson(response);
+            return;
+        }
+        QJsonArray foods;
+        QSqlQuery rows = m_dbHandler->searchFoods(needle);
+        while (rows.next()) {
+            QJsonObject food;
+            food[QLatin1String("id")] = rows.value(QStringLiteral("id")).toInt();
+            food[QLatin1String("restaurant_id")] =
+                rows.value(QStringLiteral("restaurant_id")).toInt();
+            food[QLatin1String("restaurant_name")] =
+                rows.value(QStringLiteral("restaurant_name")).toString();
+            food[QLatin1String("name")] = rows.value(QStringLiteral("name")).toString();
+            food[QLatin1String("price")] = rows.value(QStringLiteral("price")).toDouble();
+            food[QLatin1String("description")] =
+                rows.value(QStringLiteral("description")).toString();
+            foods.append(food);
+        }
+        response[QLatin1String("success")] = true;
+        response[QLatin1String("foods")] = foods;
+        sendJson(response);
     } else if (command == QLatin1String("set_meal_plan")) {
         // v2.12: the weekly plan belongs to the restaurant itself.  The
         // session decides whose plan is edited - a customer or another

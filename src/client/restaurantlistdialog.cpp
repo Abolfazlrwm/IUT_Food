@@ -2,15 +2,21 @@
 #include "ui_restaurantlistdialog.h"
 
 #include "databasehandler.h"
+#include "menuitemwidget.h"
 #include "menudialog.h"
 #include "networkmanager.h"
 #include "restaurantdelegate.h"
 #include "restaurantmodel.h"
 
 #include <QCheckBox>
+#include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QPushButton>
+#include <QSet>
 #include <QVBoxLayout>
+
+#include <utility>
 
 RestaurantListDialog::RestaurantListDialog(const QString &name, const QString &type,
                                            const QString &location, DataBaseHandler *dbHandler,
@@ -51,8 +57,28 @@ RestaurantListDialog::RestaurantListDialog(const QString &name, const QString &t
     connect(ui->restaurantListView, &QListView::clicked, this,
             &RestaurantListDialog::onRestaurantItemClicked);
 
+    // v2.14: the dish section under the restaurant list.  The launcher's
+    // query ("who serves X?") now searches every approved kitchen, not
+    // just this machine's database; rows reuse the menu's add-to-cart
+    // widget, each stamped with its kitchen's name.  Local matches
+    // render first, then the server's authoritative answer replaces the
+    // section once it arrives.
+    auto *box = qobject_cast<QVBoxLayout *>(layout());
+    const int listRow = box->indexOf(ui->restaurantListView);
+    m_foodHeader = new QLabel(this);
+    m_foodHeader->setStyleSheet(QStringLiteral("font-weight: bold;"));
+    m_foodHeader->setVisible(false);
+    box->insertWidget(listRow + 1, m_foodHeader);
+    m_foodList = new QListWidget(this);
+    m_foodList->setVisible(false);
+    box->insertWidget(listRow + 2, m_foodList);
+    connect(m_searchEdit, &QLineEdit::textChanged, this, &RestaurantListDialog::applyDishFilter);
+    connect(&NetworkManager::instance(), &NetworkManager::jsonReceived, this,
+            &RestaurantListDialog::onFoodsReceived);
+
     // Fill the view immediately from the local database...
     populateModelFromDb();
+    populateFoodListFromDb();
 
     // ...then ask the server for the latest list and refresh once the
     // answer arrives.  (The old build sent the request twice, connected
@@ -66,6 +92,15 @@ RestaurantListDialog::RestaurantListDialog(const QString &name, const QString &t
         request[QLatin1String("type")] = m_typeFilter;
         request[QLatin1String("location")] = m_locationFilter;
         NetworkManager::instance().sendJson(request);
+
+        // Same pattern for the dishes - only worth a round-trip when the
+        // launcher actually typed something to look for.
+        if (!m_nameFilter.trimmed().isEmpty()) {
+            QJsonObject search;
+            search[QLatin1String("command")] = QLatin1String("search_foods");
+            search[QLatin1String("query")] = m_nameFilter;
+            NetworkManager::instance().sendJson(search);
+        }
     }
 }
 
@@ -104,6 +139,108 @@ void RestaurantListDialog::populateModelFromDb()
     QSqlQuery cached =
         m_dbHandler->getCachedRestaurants(m_typeFilter, m_locationFilter, m_nameFilter, onlyIds);
     m_model->appendUnique(cached);
+}
+
+void RestaurantListDialog::populateFoodListFromDb()
+{
+    m_localFoods = QJsonArray();
+    if (m_dbHandler && !m_nameFilter.trimmed().isEmpty()) {
+        // The local database only knows the kitchens registered on this
+        // machine; the server answer covers every approved one and lands
+        // in onFoodsReceived().
+        QSqlQuery query = m_dbHandler->searchFoods(m_nameFilter);
+        while (query.next()) {
+            QJsonObject foodData;
+            foodData[QLatin1String("id")] = query.value(QStringLiteral("id")).toInt();
+            foodData[QLatin1String("restaurant_id")] =
+                query.value(QStringLiteral("restaurant_id")).toInt();
+            foodData[QLatin1String("restaurant_name")] =
+                query.value(QStringLiteral("restaurant_name")).toString();
+            foodData[QLatin1String("name")] = query.value(QStringLiteral("name")).toString();
+            foodData[QLatin1String("price")] = query.value(QStringLiteral("price")).toDouble();
+            foodData[QLatin1String("description")] =
+                query.value(QStringLiteral("description")).toString();
+            m_localFoods.append(foodData);
+        }
+    }
+    renderFoodList(m_localFoods);
+}
+
+void RestaurantListDialog::onFoodsReceived(const QJsonObject &message)
+{
+    if (message.value(QLatin1String("command")).toString() != QLatin1String("search_foods")
+        || message.value(QLatin1String("success")).toBool() != true)
+        return;
+
+    // Server rows are authoritative; local-only rows (kitchens that
+    // exist only on this machine) survive the refresh, the same merge
+    // rule the restaurant list applies to its cache.
+    const QJsonArray serverFoods = message.value(QLatin1String("foods")).toArray();
+    const auto keyOf = [](const QJsonObject &food) {
+        return QStringLiteral("%1:%2")
+            .arg(food.value(QLatin1String("restaurant_id")).toInt())
+            .arg(food.value(QLatin1String("id")).toInt());
+    };
+    QSet<QString> seen;
+    QJsonArray merged;
+    for (const QJsonValue &value : serverFoods) {
+        seen.insert(keyOf(value.toObject()));
+        merged.append(value);
+    }
+    for (const QJsonValue &value : std::as_const(m_localFoods))
+        if (!seen.contains(keyOf(value.toObject())))
+            merged.append(value);
+    renderFoodList(merged);
+}
+
+void RestaurantListDialog::renderFoodList(const QJsonArray &rows)
+{
+    m_foodList->clear();
+    for (const QJsonValue &value : rows)
+        appendFoodRow(value.toObject());
+
+    // The section only earns its place when something was found; an
+    // empty dish list stays invisible instead of punching a hole into
+    // the dialog.
+    const int count = rows.size();
+    m_foodHeader->setVisible(count > 0);
+    m_foodList->setVisible(count > 0);
+    if (count > 0)
+        m_foodHeader->setText(
+            QStringLiteral("غذاهای مرتبط با «%1» — %2 نتیجه در همه‌ی رستوران‌ها")
+                .arg(m_nameFilter.trimmed())
+                .arg(count));
+    applyDishFilter();
+}
+
+void RestaurantListDialog::appendFoodRow(const QJsonObject &foodData)
+{
+    auto *item = new QListWidgetItem(m_foodList);
+    auto *widget = new MenuItemWidget(foodData, m_foodList);
+    connect(widget, &MenuItemWidget::addToCartRequested, this,
+            &RestaurantListDialog::itemAddedToCart);
+    item->setSizeHint(widget->sizeHint());
+    item->setData(Qt::UserRole, foodData.value(QLatin1String("name")).toString());
+    m_foodList->setItemWidget(item, widget);
+}
+
+void RestaurantListDialog::applyDishFilter()
+{
+    if (!m_foodList)
+        return;
+    // Same forgiving matching as the restaurant list and the menu
+    // dialog: strip the ZWNJ and the RTL mark, ignore case, "contains".
+    QString needle = m_searchEdit ? m_searchEdit->text().trimmed() : QString();
+    needle.remove(QChar(0x200C)); // ZWNJ
+    needle.remove(QChar(0x200F)); // RLM
+    const bool showAll = needle.isEmpty();
+    for (int row = 0; row < m_foodList->count(); ++row) {
+        QString name = m_foodList->item(row)->data(Qt::UserRole).toString();
+        name.remove(QChar(0x200C));
+        name.remove(QChar(0x200F));
+        m_foodList->item(row)->setHidden(!showAll &&
+                                         !name.contains(needle, Qt::CaseInsensitive));
+    }
 }
 
 void RestaurantListDialog::onRestaurantItemClicked(const QModelIndex &index)
