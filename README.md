@@ -8,6 +8,7 @@
 
 [![CI](https://github.com/Abolfazlrwm/IUT_Food/actions/workflows/ci.yml/badge.svg)](https://github.com/Abolfazlrwm/IUT_Food/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Abolfazlrwm/IUT_Food?include_prereleases&logo=github)](https://github.com/Abolfazlrwm/IUT_Food/releases)
+[![Docker image](https://img.shields.io/badge/container-ghcr.io%2Fabolfazlrwm%2Fiut--food--server-2496ED?logo=docker&logoColor=white)](https://github.com/Abolfazlrwm/IUT_Food/pkgs/container/iut-food-server)
 ![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus&logoColor=white)
 ![Qt](https://img.shields.io/badge/Qt-%E2%89%A55.15%20%7C%206.x-41CD52?logo=qt&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green.svg)
@@ -219,12 +220,26 @@ Open `IUT-Food.pro` in Qt Creator *Configure Project* build & run. It builds bot
 
 ### Option C — Docker (server)
 
+Pull the image CI already builds, healthchecks and publishes:
+
+```bash
+docker pull ghcr.io/abolfazlrwm/iut-food-server:v2.13.0 # or :latest
+docker run -d -p 1234:1234 -v iut-food-data:/data \
+  ghcr.io/abolfazlrwm/iut-food-server:v2.13.0
+```
+
+Or build it yourself from these sources:
+
 ```bash
 docker compose up # builds the image and serves on 1234 with a named volume
 ```
 
 The image is a two-stage build (distro Qt 6 toolchain slim runtime with only the
 server and its Qt libraries) and is built *and* smoke-tested inside CI on every push.
+The [`publish-ghcr.yml`](.github/workflows/publish-ghcr.yml) workflow healthchecks the
+container once more and publishes it as
+[ghcr.io/abolfazlrwm/iut-food-server](https://github.com/Abolfazlrwm/IUT_Food/pkgs/container/iut-food-server)
+with the version tag and `latest`.
 
 ### Option D — ready-made builds (Windows, Linux, macOS, Android)
 
