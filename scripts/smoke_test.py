@@ -2,9 +2,10 @@
 """End-to-end protocol smoke test for the IUT-Food TCP server.
 
 Connects to the server like a real client would and exercises every
-command documented in docs/PROTOCOL.md - including the v2.2 session
-authentication (login mints a token, every other command must present
-it, roles and ownership are enforced server-side).
+command documented in docs/PROTOCOL.md - 81 checks covering the v2.2
+session authentication (login mints a token, every other command must
+present it, roles and ownership enforced server-side), the v2.13
+per-order chat rooms and the validated, targeted order notifications.
 
 By default the suite speaks plain TCP on port 1234.  With `--tls` the
 whole suite runs over an encrypted channel instead (a server started
@@ -48,10 +49,6 @@ class Client:
             obj = dict(obj)
             obj.setdefault("token", self.token)
         return (json.dumps(obj) + "\n").encode()
-
-    def raw_send(self, obj):
-        """Fire-and-forget send for broadcast-only commands."""
-        self.sock.sendall(self._wire(obj))
 
     def request(self, obj):
         self.sock.sendall(self._wire(obj))
@@ -349,16 +346,47 @@ def main():
                        "order_id": order_id, "new_status": "bogus_status"})
     check("invalid status rejected", r.get("success") is False)
 
-    # ---- chat broadcast ------------------------------------------------------
+    # ---- per-order chat rooms (v2.13) ----------------------------------------
+    # Chat is private to the order's customer and its restaurant.  The
+    # admin is neither: speaking into the room must fail, and none of
+    # the room's traffic may reach the admin connection.
     _ = customer.drain(0.3)
-    # send_chat_message intentionally produces no direct reply - it only
-    # broadcasts to other clients, so send raw and then drain.
-    admin.raw_send({"command": "send_chat_message", "order_id": order_id,
-                    "sender": "رستوران تست",
-                    "message_text": "سلام، سفارش شما آماده می‌شود"})
+    _ = restaurant.drain(0.3)
+    _ = admin.drain(0.3)
+    r = admin.request({"command": "send_chat_message", "order_id": order_id,
+                       "message_text": "مدیریت هم وارد گفت‌وگو می‌شود"})
+    check("outsider refused in a chat room",
+          r.get("success") is False and r.get("error") == "forbidden", str(r)[:90])
+
+    # The buyer speaks; the "sender" field is a decoy the server must
+    # replace with the session's own name.
+    r = customer.request({"command": "send_chat_message", "order_id": order_id,
+                          "sender": "تقلبی",
+                          "message_text": "سلام، سفارش شما آماده می‌شود"})
+    check("customer chat accepted", r.get("success") is True, str(r)[:90])
+
+    push = restaurant.drain(2.0)
+    chat = [m for m in push if m.get("type") == "new_chat_message_notification"]
+    check("chat reaches the order's restaurant", bool(chat), str(chat)[:120])
+    if chat:
+        check("sender stamped by the server, order id attached",
+              chat[0]["data"].get("sender") == "demo_customer"
+              and chat[0]["data"].get("order_id") == order_id,
+              str(chat[0].get("data", {}))[:120])
+
+    admin_push = admin.drain(1.0)
+    admin_chat = [m for m in admin_push
+                  if m.get("type") == "new_chat_message_notification"]
+    check("outsider hears no chat", not admin_chat, str(admin_push)[:100])
+
+    # The kitchen answers on the same room; the buyer hears it, the
+    # admin connection still hears nothing.
+    r = restaurant.request({"command": "send_chat_message", "order_id": order_id,
+                            "message_text": "در حال آماده‌سازی است، ۱۵ دقیقه دیگر"})
+    check("restaurant chat accepted", r.get("success") is True, str(r)[:90])
     push = customer.drain(2.0)
     chat = [m for m in push if m.get("type") == "new_chat_message_notification"]
-    check("chat broadcast reaches other client", bool(chat), str(chat)[:120])
+    check("reply reaches the order's customer", bool(chat), str(chat)[:120])
 
     # ---- review -----------------------------------------------------------------
     # advance to delivered then review
@@ -445,18 +473,48 @@ def main():
     check("inactive coupon rejected", r.get("ok") is False)
     admin.request({"command": "toggle_coupon", "coupon_id": smoke10["id"], "active": True})
 
-    # ---- notify_order_placed broadcast --------------------------------------
+    # ---- notify_order_placed (v2.13: validated, targeted) --------------------
+    # The push is only for the kitchen that owns the order, and every
+    # field is read back from the database row - the caller's numbers
+    # and names are ignored, so nothing can be spoofed into dashboards.
+    _ = customer.drain(0.3)
+    _ = restaurant.drain(0.3)
     _ = admin.drain(0.3)
-    customer.raw_send({"command": "notify_order_placed", "order_id": order_id,
+
+    r = customer.request({"command": "notify_order_placed", "order_id": 424242,
+                          "restaurant_id": pizza["id"], "total_price": 123,
+                          "customer": "spoofed_name"})
+    check("announcement of a bogus order refused",
+          r.get("success") is False and r.get("error") == "order_not_found", str(r)[:90])
+
+    r = admin.request({"command": "notify_order_placed", "order_id": order_id,
                        "restaurant_id": pizza["id"], "total_price": 123,
                        "customer": "spoofed_name"})
-    push = admin.drain(2.0)
+    check("only the buyer may announce the order",
+          r.get("success") is False and r.get("error") == "forbidden", str(r)[:90])
+
+    r = customer.request({"command": "notify_order_placed", "order_id": order_id,
+                          "restaurant_id": 77, "total_price": 123,
+                          "customer": "spoofed_name"})
+    check("notify_order_placed accepted for the buyer",
+          r.get("success") is True, str(r)[:90])
+
+    push = restaurant.drain(2.0)
     notes = [m for m in push if m.get("type") == "new_order_notification"]
-    check("notify_order_placed broadcast", bool(notes), str(push)[:100])
+    check("new-order push reaches the kitchen", bool(notes), str(push)[:100])
     if notes:
-        check("order notification stamped with the session identity",
-              notes[0]["data"].get("customer") == "demo_customer",
-              str(notes[0].get("data", {}).get("customer")))
+        data = notes[0].get("data", {})
+        check("announcement carries the database row, not the caller's numbers",
+              data.get("restaurant_id") == pizza["id"]
+              and data.get("customer") == "demo_customer"
+              and data.get("total_price") != 123,
+              str(data)[:120])
+
+    admin_push = admin.drain(1.0)
+    admin_notes = [m for m in admin_push
+                   if m.get("type") == "new_order_notification"]
+    check("new-order push does not leak to outsiders",
+          not admin_notes, str(admin_push)[:100])
 
     # ---- admin user management ----------------------------------------------------
     import string

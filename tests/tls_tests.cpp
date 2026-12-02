@@ -1,14 +1,16 @@
 //! Unit tests for the v2.3 TLS transport.  A real Server is started in
 //! TLS mode with the bundled test certificate, then QSslSocket clients
 //! perform the handshake and speak the JSON protocol over the encrypted
-//! channel: login, wallet round-trip, a two-client chat broadcast and
-//! the rejection of a plain-text client.  The suite skips itself when
-//! the Qt build has no TLS backend (e.g. OpenSSL missing).
+//! channel: login, wallet round-trip, a chat inside an order's private
+//! room (v2.13) and the rejection of a plain-text client.  The suite
+//! skips itself when the Qt build has no TLS backend (e.g. OpenSSL
+//! missing).
 //!
 //! The certificate/key pair lives in tests/certs/ (CN=localhost,
 //! SAN 127.0.0.1) and is committed on purpose - it protects nothing.
 #include <QElapsedTimer>
 #include <QHostAddress>
+#include <QDateTime>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSslCertificate>
@@ -209,8 +211,10 @@ private slots:
         sock->deleteLater();
     }
 
-    //! Two encrypted clients exchange a chat broadcast through the server.
-    void chatBroadcastReachesTheOtherTlsClient()
+    //! Two encrypted clients exchange a chat inside an order's room
+    //! (v2.13): the buyer speaks, the order's kitchen hears it — over
+    //! TLS the message stays encrypted end to end.
+    void chatReachesTheOrderRestaurantOverTls()
     {
         std::unique_ptr<QSslSocket> sender(connectTlsClient());
         std::unique_ptr<QSslSocket> listener(connectTlsClient());
@@ -223,38 +227,53 @@ private slots:
         QVERIFY(login.value(QLatin1String("success")).toBool());
         const QJsonObject login2 = roundTrip(listener.get(), {
             {QStringLiteral("command"), QStringLiteral("login")},
-            {QStringLiteral("username"), QStringLiteral("tls_diner")},
-            {QStringLiteral("password"), QStringLiteral("pass1234")}});
+            {QStringLiteral("username"), QStringLiteral("kebab_hafez")},
+            {QStringLiteral("password"), QStringLiteral("123456")}});
         QVERIFY(login2.value(QLatin1String("success")).toBool());
 
-        // send_chat_message has no direct reply - it only broadcasts.
-        // Like every authenticated command it must carry the token that
-        // came back from the login above.
-        sender->write(QJsonDocument(QJsonObject{
+        // Like every authenticated command the chat must carry the token
+        // that came back from the login above; since v2.13 it also gets
+        // a success verdict because the server validates the room first.
+        const QJsonObject sent = roundTrip(sender.get(), {
             {QStringLiteral("command"), QStringLiteral("send_chat_message")},
-            {QStringLiteral("order_id"), 1},
-            {QStringLiteral("sender"), QStringLiteral("demo_customer")},
+            {QStringLiteral("order_id"), m_orderId},
             {QStringLiteral("message_text"), QStringLiteral("TLS test message")},
             {QStringLiteral("token"),
-             login.value(QLatin1String("session_token")).toString()}}
-                              ).toJson(QJsonDocument::Compact) + '\n');
-        sender->flush();
+             login.value(QLatin1String("session_token")).toString()}});
+        QVERIFY2(sent.value(QLatin1String("success")).toBool(),
+                 "a party of the order must be able to speak over TLS");
 
         const QList<QJsonObject> pushed =
             waitForType(listener.get(), QStringLiteral("new_chat_message_notification"));
-        QVERIFY2(!pushed.isEmpty(), "chat broadcast must arrive over TLS");
+        QVERIFY2(!pushed.isEmpty(), "the order's room must deliver over TLS");
         QCOMPARE(pushed.first().value(QLatin1String("data")).toObject()
                      .value(QLatin1String("message_text")).toString(),
                  QStringLiteral("TLS test message"));
+        QCOMPARE(pushed.first().value(QLatin1String("data")).toObject()
+                     .value(QLatin1String("sender")).toString(),
+                 QStringLiteral("demo_customer"));
     }
 
     void init()
     {
-        // A second customer for the broadcast test; harmless elsewhere.
+        // The room test needs an order the two TLS clients share: the
+        // demo customer buys from kebab_hafez, then speaks in its room.
         auto &db = DataBaseHandler::instance();
-        db.registerUser(QStringLiteral("tls_diner"), QStringLiteral("pass1234"),
-                        QStringLiteral("customer"));
+        QJsonObject orderData;
+        orderData[QLatin1String("restaurant_id")] =
+            db.getUserId(QStringLiteral("kebab_hafez"));
+        orderData[QLatin1String("customer_id")] =
+            db.getUserId(QStringLiteral("demo_customer"));
+        orderData[QLatin1String("total_price")] = 220000.0;
+        orderData[QLatin1String("status")] = QStringLiteral("pending");
+        orderData[QLatin1String("created_at")] =
+            QDateTime::currentDateTime().toString(Qt::ISODate);
+        m_orderId = db.createNewOrder(orderData);
+        QVERIFY(m_orderId > 0);
     }
+
+private:
+    int m_orderId = -1;
 };
 
 QTEST_MAIN(TlsTests)
