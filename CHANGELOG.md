@@ -21,6 +21,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly l
   the server image that CI already smoke-tests: `workflow_dispatch` or a
   published release builds it, healthchecks the container, and pushes
   `ghcr.io/abolfazlrwm/iut-food-server` with the version tag and `latest`.
+- README and the landing page lead with the published container now:
+  `docker pull ghcr.io/abolfazlrwm/iut-food-server:v2.13.0` comes before the
+  build-it-yourself `docker compose up`, and both link the registry package.
 
 ## [2.13.0] — 2026-12-02
 

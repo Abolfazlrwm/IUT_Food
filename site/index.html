@@ -223,7 +223,16 @@ scripts/run_demo.sh    # builds if needed, seeds a fresh demo DB, starts server 
   each checksummed and carrying the same brand icon. The same sources also
   build the Docker image:
 </p>
-<pre><code>docker compose up    # serves on 1234, HEALTHCHECK reports healthy</code></pre>
+<pre><code>docker pull ghcr.io/abolfazlrwm/iut-food-server:v2.13.0
+docker run -d -p 1234:1234 -v iut-food-data:/data ghcr.io/abolfazlrwm/iut-food-server:v2.13.0
+
+# or build it yourself from the sources:
+docker compose up    # serves on 1234, HEALTHCHECK reports healthy</code></pre>
+<p class="soft">
+  The published image lives at
+  <a href="https://github.com/Abolfazlrwm/IUT_Food/pkgs/container/iut-food-server">ghcr.io/abolfazlrwm/iut-food-server</a> —
+  built, smoke-tested and healthchecked by CI, then pushed with the version tag and <code>latest</code>.
+</p>
 
 <h2>How it is engineered</h2>
 <p>
