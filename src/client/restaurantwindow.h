@@ -11,7 +11,7 @@ class QTextEdit;
 class Restaurant;
 
 //! Dashboard for a signed-in restaurant: profile, menu management,
-//! incoming orders and the live customer chat.
+//! incoming orders and the per-order chat rooms.
 class RestaurantWindow : public QMainWindow
 {
     Q_OBJECT
@@ -33,6 +33,9 @@ private:
     void updateProfileView();
     void updateMenuView();
     void updateOrdersView();
+    //! Rebuilds the chat tab's order picker from the current order list
+    //! (v2.13: chat speaks per order, so a target has to be picked).
+    void refreshChatOrders();
 
     Restaurant *m_restaurant;
 
@@ -59,6 +62,7 @@ private:
     QPushButton *m_shipOrderButton = nullptr;
 
     // chat panel
+    QComboBox *m_chatOrderCombo = nullptr;
     QTextEdit *m_chatHistory = nullptr;
     QLineEdit *m_chatInput = nullptr;
     QPushButton *m_chatSendButton = nullptr;

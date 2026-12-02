@@ -307,6 +307,9 @@ QWidget *ProfilePanel::createOrderDetailPage()
     auto *chatHistory = new QTextEdit(page);
     chatHistory->setReadOnly(true);
     chatHistory->setObjectName(QStringLiteral("chatHistory"));
+    chatHistory->setPlaceholderText(
+        QStringLiteral("گفت‌وگوی این سفارش با رستوران اینجا نمایش داده می‌شود…"));
+    m_trackerChatHistory = chatHistory; // lives as long as the panel does
 
     auto *messageInput = new QLineEdit(page);
     messageInput->setPlaceholderText(QStringLiteral("پیام خود را بنویسید…"));
@@ -316,10 +319,11 @@ QWidget *ProfilePanel::createOrderDetailPage()
     connect(sendButton, &QPushButton::clicked, this, [this, messageInput, chatHistory]() {
         if (messageInput->text().isEmpty() || m_currentOrderId == -1)
             return;
+        // v2.13: the server stamps the sender from the session and only
+        // the order's restaurant ever receives the line.
         QJsonObject chatRequest;
         chatRequest[QLatin1String("command")] = QLatin1String("send_chat_message");
         chatRequest[QLatin1String("order_id")] = m_currentOrderId;
-        chatRequest[QLatin1String("sender")] = m_username;
         chatRequest[QLatin1String("message_text")] = messageInput->text();
         NetworkManager::instance().sendJson(chatRequest);
         chatHistory->append(QStringLiteral("شما: %1").arg(messageInput->text()));
@@ -375,13 +379,23 @@ QWidget *ProfilePanel::createOrderDetailPage()
     return page;
 }
 
+//! A line the server forwarded for one of this customer's chat rooms.
+//! Only the order that is open on the detail page is rendered; the
+//! sender name comes from the server, stamped from the session.
+void ProfilePanel::appendIncomingChat(int orderId, const QString &sender,
+                                      const QString &message)
+{
+    if (orderId != m_currentOrderId || !m_trackerChatHistory)
+        return;
+    m_trackerChatHistory->append(QStringLiteral("%1: %2").arg(sender, message));
+}
+
 void ProfilePanel::loadOrderDetails(int orderId)
 {
     if (orderId <= 0)
         return;
     m_currentOrderId = orderId;
     m_currentRating = 0;
-
     QString status;
     QString paymentMethod;
     double discount = 0.0;

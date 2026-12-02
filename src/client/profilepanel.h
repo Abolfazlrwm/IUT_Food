@@ -8,6 +8,7 @@ class QListWidget;
 class QStackedWidget;
 class QLineEdit;
 class QLabel;
+class QTextEdit;
 
 class DataBaseHandler;
 
@@ -21,12 +22,17 @@ public:
     explicit ProfilePanel(DataBaseHandler *dbHandler, int userId,
                           const QString &username, QWidget *parent = nullptr);
 
+    //! v2.13: the Server delivers chat lines only to the order's two
+    //! parties, so whatever arrives here belongs to the order that is
+    //! open on the detail page (other orders are ignored).
+    void appendIncomingChat(int orderId, const QString &sender,
+                            const QString &message);
+
 public slots:
     void refreshHistory();
     void refreshWallet();
 
 signals:
-    void newChatMessage(int orderId, const QString &sender, const QString &message);
     //! Emitted once per dish when the user hits "reorder"; Client pushes
     //! them into the shared shopping cart.
     void reorderRequested(const QJsonObject &foodData, int quantity);
@@ -56,6 +62,7 @@ private:
     int m_currentOrderId = -1;
     int m_currentRestaurantId = -1;
     int m_currentRating = 0;
+    QTextEdit *m_trackerChatHistory = nullptr; //!< chat of the open order page
 };
 
 #endif // PROFILEPANEL_H

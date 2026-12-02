@@ -31,11 +31,14 @@ RestaurantWindow::RestaurantWindow(Restaurant *restaurant, QWidget *parent)
     net.connectToServer();
     connect(&net, &NetworkManager::chatMessageReceived, this,
             [this](const QJsonObject &data) {
+                // v2.13: only this order's customer and restaurant ever
+                // receive a line, so every line shown here belongs to one
+                // of the orders in the picker above.
                 const QString sender = data.value(QLatin1String("sender")).toString();
                 const QString text = data.value(QLatin1String("message_text")).toString();
                 const int orderId = data.value(QLatin1String("order_id")).toInt();
                 m_chatHistory->append(
-                    QStringLiteral("مشتری (%1 — سفارش #%2): %3").arg(sender).arg(orderId).arg(text));
+                    QStringLiteral("سفارش #%1 — %2: %3").arg(orderId).arg(sender).arg(text));
             });
     connect(&net, &NetworkManager::orderStatusUpdated, this, &RestaurantWindow::updateOrdersView);
 }
@@ -143,20 +146,30 @@ void RestaurantWindow::setupUi()
     tabWidget->addTab(ordersTab, QStringLiteral("سفارش‌ها"));
 
     // ----------------------------- chat tab -----------------------------
+    // v2.13: chat lives inside per-order rooms.  The kitchen picks the
+    // order it wants to talk about; the server refuses anything else and
+    // only the order's customer and this restaurant ever see the line.
     auto *chatTab = new QWidget();
     auto *chatLayout = new QVBoxLayout(chatTab);
+    m_chatOrderCombo = new QComboBox();
+    m_chatOrderCombo->setPlaceholderText(
+        QStringLiteral("سفارش مورد گفت‌وگو را انتخاب کنید…"));
     m_chatHistory = new QTextEdit();
     m_chatHistory->setReadOnly(true);
-    m_chatHistory->setPlaceholderText(QStringLiteral("پیام‌های مشتریان اینجا نمایش داده می‌شود…"));
+    m_chatHistory->setPlaceholderText(
+        QStringLiteral("پیام‌های سفارش انتخاب‌شده اینجا نمایش داده می‌شود…"));
     m_chatInput = new QLineEdit();
     m_chatInput->setPlaceholderText(QStringLiteral("پاسخ خود را بنویسید…"));
     m_chatSendButton = new QPushButton(QStringLiteral("ارسال پاسخ"));
     auto *chatInputRow = new QHBoxLayout();
     chatInputRow->addWidget(m_chatInput, 1);
     chatInputRow->addWidget(m_chatSendButton);
-    chatLayout->addWidget(new QLabel(QStringLiteral("💬  گفت‌وگوی زنده با مشتریان (از طریق سرور)")));
+    chatLayout->addWidget(new QLabel(QStringLiteral(
+        "گفت‌وگوی سفارش‌ها — پیام‌ها فقط بین مشتری و رستوران همان سفارش رد و بدل می‌شود")));
+    chatLayout->addWidget(m_chatOrderCombo);
     chatLayout->addWidget(m_chatHistory, 1);
     chatLayout->addLayout(chatInputRow);
+    refreshChatOrders();
 
     tabWidget->addTab(chatTab, QStringLiteral("گفت‌وگو"));
 
@@ -221,11 +234,14 @@ void RestaurantWindow::setupConnections()
 
     connect(m_chatSendButton, &QPushButton::clicked, this, [this]() {
         const QString text = m_chatInput->text().trimmed();
-        if (text.isEmpty())
+        const int orderId = m_chatOrderCombo->currentData().toInt();
+        if (text.isEmpty() || orderId <= 0)
             return;
+        // The server names the sender itself and refuses orders that are
+        // not this restaurant's - only this kitchen's own rooms exist here.
         NetworkManager::instance().sendJson(QJsonObject{
             {QStringLiteral("command"), QStringLiteral("send_chat_message")},
-            {QStringLiteral("sender"), m_restaurant->getName()},
+            {QStringLiteral("order_id"), orderId},
             {QStringLiteral("message_text"), text}});
         m_chatHistory->append(QStringLiteral("شما: %1").arg(text));
         m_chatInput->clear();
@@ -233,7 +249,10 @@ void RestaurantWindow::setupConnections()
 
     connect(m_restaurant, &Restaurant::profileChanged, this, &RestaurantWindow::updateProfileView);
     connect(m_restaurant, &Restaurant::menuChanged, this, &RestaurantWindow::updateMenuView);
-    connect(m_restaurant, &Restaurant::ordersChanged, this, &RestaurantWindow::updateOrdersView);
+    connect(m_restaurant, &Restaurant::ordersChanged, this, [this]() {
+        updateOrdersView();
+        refreshChatOrders();
+    });
     connect(m_restaurant, &Restaurant::newOrderReceived, this, [this](const QString &customerName) {
         QMessageBox::information(this, QStringLiteral("سفارش جدید"),
                                  QStringLiteral("سفارش جدید از مشتری «%1» ثبت شد.\nبخش سفارش‌ها را بررسی کنید.")
@@ -296,6 +315,30 @@ void RestaurantWindow::updateOrdersView()
         if (order.id == selectedOrderId)
             m_ordersTable->selectRow(row);
     }
+}
+
+//! The chat tab speaks per order: the picker lists every order the
+//! kitchen currently has, Persian status included, and carries the
+//! canonical order id in Qt::UserRole for the send handler.
+void RestaurantWindow::refreshChatOrders()
+{
+    if (!m_chatOrderCombo)
+        return;
+    const int previous = m_chatOrderCombo->currentData().toInt();
+    m_chatOrderCombo->clear();
+    const auto &orders = m_restaurant->getOrders();
+    for (const auto &order : orders) {
+        m_chatOrderCombo->addItem(
+            QStringLiteral("سفارش #%1 — %2")
+                .arg(order.id)
+                .arg(OrderStatus::toPersian(order.status)),
+            order.id);
+    }
+    // Keep the conversation the kitchen was following, if it is still
+    // on the list; otherwise the picker lands on the newest order.
+    const int restored = m_chatOrderCombo->findData(previous);
+    if (restored >= 0)
+        m_chatOrderCombo->setCurrentIndex(restored);
 }
 
 void RestaurantWindow::on_saveProfileButton_clicked()

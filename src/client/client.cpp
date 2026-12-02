@@ -151,8 +151,6 @@ void Client::on_actionProfile_triggered()
     m_profilePanel->setWindowTitle(QStringLiteral("پروفایل کاربری"));
 
     connect(this, &Client::historyChanged, m_profilePanel, &ProfilePanel::refreshHistory);
-    connect(m_profilePanel, &ProfilePanel::newChatMessage,
-            this, &Client::newChatMessage);
     connect(m_profilePanel, &ProfilePanel::reorderRequested, this,
             [this](const QJsonObject &foodData, int quantity) {
                 ShoppingCart::getInstance()->addItem(foodData, quantity);
@@ -380,10 +378,14 @@ void Client::onOrderStatusUpdated(const QJsonObject &orderData)
 
 void Client::onNewChatMessage(const QJsonObject &chatData)
 {
+    // v2.13: the server already filtered this line down to the order's
+    // two parties; the tracker page renders it when that very order is
+    // open (and ignores everything else).
     const int orderId = chatData.value(QLatin1String("order_id")).toInt();
     const QString sender = chatData.value(QLatin1String("sender")).toString();
     const QString message = chatData.value(QLatin1String("message_text")).toString();
-    emit newChatMessage(orderId, sender, message);
+    if (m_profilePanel)
+        m_profilePanel->appendIncomingChat(orderId, sender, message);
 }
 
 void Client::on_showRestaurantsButton_clicked()
