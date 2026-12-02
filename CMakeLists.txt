@@ -217,7 +217,8 @@ if (Qt${QT_VERSION_MAJOR}Test_FOUND AND NOT ANDROID)
         audit_tests
         metrics_tests
         csv_tests
-        handshake_tests)
+        handshake_tests
+        chatroom_tests)
 
     foreach(suite IN LISTS IUT_TEST_SUITES)
         add_executable(${suite} tests/${suite}.cpp)
@@ -233,10 +234,14 @@ if (Qt${QT_VERSION_MAJOR}Test_FOUND AND NOT ANDROID)
         IUT_TEST_CERT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/certs")
 
     # The v2.7 metrics + handshake suites also boot the real server
-    # (plain TCP, ephemeral ports) to pin the wire behaviour.
+    # (plain TCP, ephemeral ports) to pin the wire behaviour.  The
+    # v2.13 chatroom suite does the same with three concurrent
+    # sessions, because its whole point is who hears what on the wire.
     target_link_libraries(metrics_tests PRIVATE iutfood_server
         Qt${QT_VERSION_MAJOR}::Network)
     target_link_libraries(handshake_tests PRIVATE iutfood_server
+        Qt${QT_VERSION_MAJOR}::Network)
+    target_link_libraries(chatroom_tests PRIVATE iutfood_server
         Qt${QT_VERSION_MAJOR}::Network)
 else()
     message(STATUS "Qt Test not found - unit tests will not be built")
