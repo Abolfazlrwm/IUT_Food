@@ -94,6 +94,11 @@ public:
     bool updateFoodItem(int foodId, const QString &name, double price, const QString &description);
     bool deleteFoodItem(int foodId);
     QVector<FoodItem> getMenuForRestaurant(int restaurantId);
+    //! v2.14: global dish search - one query answers "who serves X?"
+    //! across every approved kitchen, and each row carries the kitchen's
+    //! display name next to the dish.  A blank needle intentionally
+    //! matches nothing (the wire layer refuses it as `empty_query`).
+    QSqlQuery searchFoods(const QString &needle);
 
     // ----- orders ----------------------------------------------------------
     QSqlQuery readAllOrders();

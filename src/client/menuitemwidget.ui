@@ -36,6 +36,16 @@
       </widget>
      </item>
      <item>
+      <widget class="QLabel" name="restaurantLabel">
+       <property name="visible">
+        <bool>false</bool>
+       </property>
+       <property name="text">
+        <string>TextLabel</string>
+       </property>
+      </widget>
+     </item>
+     <item>
       <widget class="QLabel" name="descLabel">
        <property name="text">
         <string>TextLabel</string>

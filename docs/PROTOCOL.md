@@ -149,6 +149,29 @@ Filters are optional; the literal values `"همه"` / `"All"` / `""` mean
              "description": "خمیر ایتالیایی…"}]}
 ```
 
+### `search_foods` (v2.14)
+The customer's question "who serves X?" answered in one command: a
+substring match over the menus of **every approved kitchen** (the same
+visibility rule as `get_restaurants`).  Read-only, so any signed-in
+role may ask.
+```json
+→ {"command": "search_foods", "query": "پیتزا"}
+
+← {"type": "response", "command": "search_foods", "success": true,
+   "foods": [
+     {"id": 5, "restaurant_id": 4, "restaurant_name": "پیتزا پاردیس",
+      "name": "پیتزا پپرونی", "price": 320000.0,
+      "description": "خمیر ایتالیایی، پپرونی، پنیر موزارلا"},
+     {"id": 11, "restaurant_id": 5, "restaurant_name": "برگر بام",
+      "name": "پیتزا سبزیجات", "price": 260000.0,
+      "description": "سبزیجات تازه و پنیر موزارلا"}
+   ]}
+```
+Rows are ordered by kitchen name, then dish name, and each carries
+`restaurant_id` + `restaurant_name` so a client can fill the cart
+straight from the results.  A blank or whitespace-only `query` is
+refused with the `empty_query` error of §9.
+
 ### `add_menu_item` / `update_menu_item` / `delete_menu_item`
 ```json
 → {"command": "add_menu_item", "restaurant_id": 4,
@@ -485,6 +508,7 @@ Authentication/authorization failures (v2.2) answer with
 | `invalid_schedule` (v2.11) | pickup slot rejected | `scheduled_for` in the past, beyond 7 days, or malformed |
 | `off_plan` (v2.12) | dish not on that day's meal plan | scheduled order for a weekday the kitchen does not serve the dish |
 | `order_not_found` (v2.13) | the order row does not exist | `notify_order_placed` / `send_chat_message` with a bogus `order_id` |
+| `empty_query` (v2.14) | nothing typed to look for | `search_foods` with a blank or whitespace-only `query` |
 
 ## 10. Connection guards (v2.1)
 

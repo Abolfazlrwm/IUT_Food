@@ -102,7 +102,7 @@ void Client::setupActions()
     ui->showRestaurantsButton->setToolTip(QStringLiteral(
         "نمایش رستوران‌ها با فیلترهای انتخاب‌شده (Enter)"));
     ui->searchLineEdit->setToolTip(QStringLiteral(
-        "جست‌وجو در نام رستوران‌ها — Ctrl+F می‌آورد اینجا"));
+        "جست‌وجو در نام رستوران‌ها و غذاها — Ctrl+F می‌آورد اینجا"));
     ui->searchLineEdit->setClearButtonEnabled(true);
     ui->typeFilterCombo->setToolTip(QStringLiteral("فیلتر نوع غذا"));
     ui->locationFilterCombo->setToolTip(

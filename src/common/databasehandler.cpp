@@ -640,6 +640,29 @@ QVector<FoodItem> DataBaseHandler::getMenuForRestaurant(int restaurantId)
     return menu;
 }
 
+QSqlQuery DataBaseHandler::searchFoods(const QString &needle)
+{
+    // Same visibility rule as the restaurant list: approved kitchens
+    // only.  The join brings the kitchen's display name along so a
+    // cross-restaurant answer can be rendered without extra lookups,
+    // and rows come back grouped per kitchen, dishes alphabetical
+    // inside it.  The :blank flag keeps an empty needle from turning
+    // into LIKE '%%' - "match the whole menu" is never what a search
+    // means, so the empty case answers nothing at all.
+    QSqlQuery &q = statement(QStringLiteral(
+        "SELECT f.id, f.restaurant_id, f.name, f.price, f.description, "
+        "u.name AS restaurant_name FROM foods f "
+        "JOIN users u ON u.id = f.restaurant_id "
+        "WHERE u.role = 'restaurant' AND u.is_approved = 1 "
+        "AND (:blank = 0 OR f.name LIKE :needle) "
+        "ORDER BY u.name, f.name"));
+    q.bindValue(QStringLiteral(":blank"),
+                needle.trimmed().isEmpty() ? 1 : 0);
+    q.bindValue(QStringLiteral(":needle"), "%" + needle.trimmed() + "%");
+    q.exec();
+    return q;
+}
+
 // ===========================================================================
 // Orders
 // ===========================================================================

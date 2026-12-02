@@ -208,6 +208,7 @@ if (Qt${QT_VERSION_MAJOR}Test_FOUND AND NOT ANDROID)
         session_tests
         wallet_tests
         coupon_tests
+        foodsearch_tests
         orders_tests
         mealplan_tests
         users_tests

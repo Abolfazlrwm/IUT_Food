@@ -6,14 +6,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly l
 ## [Unreleased]
 
 ### Added
+- **Global dish search** (`search_foods`, v2.14) — the customer's "who
+  serves X?" answered in one command.  The server runs a substring match
+  over the menus of every approved kitchen (same visibility rule as
+  `get_restaurants`) and each row travels with its kitchen's id and
+  display name, ordered by kitchen then dish; a blank query is refused
+  with the new `empty_query` error (§9).  The client renders the answer
+  under the restaurant list it already opens: the launcher's search box
+  now searches dishes too, rows reuse the menu's add-to-cart widget
+  (stamped «از رستوران …»), the section merges local matches with the
+  server's authoritative answer, and the instant in-list search narrows
+  dishes with the same ZWNJ-forgiving matching.  Documented in
+  `docs/PROTOCOL.md` §2, covered by the new `foodsearch_tests` unit
+  suite (approved-kitchen visibility, cross-kitchen rows, ASCII
+  case-folding, blank-needle contract) and five E2E checks against the
+  real server.
 - The protocol suite now covers what was only documented: the §10
   connection guards (a flooded connection answers one
   `rate_limit_error` and is disconnected; a >64 KiB frame is rejected
   with `Message too large`) and the §13 graceful-shutdown goodbye (a
   connected client receives `server_shutdown` before the socket closes;
   CI passes `--shutdown-pid` on the Linux leg, where the suite owns the
-  server process).  86 checks run against the real server on every push
-  (88 on the TLS leg, which adds its two handshake checks), 89 on the
+  server process).  91 checks run against the real server on every push
+  (93 on the TLS leg, which adds its two handshake checks), 94 on the
   Linux CI leg with the shutdown probe, plus the in-container Docker
   run.
 - `scripts/smoke_test.py --host` aims the suite at a remote deployment,
@@ -28,8 +43,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly l
   `set_meal_plan`/`get_meal_plan` rows added), the duplicated v2.7
   sentence is gone, the §9 error table lists every discriminator the
   wire carries (`account_locked`, `invalid_schedule`, `off_plan`,
-  `order_not_found`), and a Conformance section documents that the suite
-  enforces the document instead of the document just describing the code.
+  `order_not_found`, `empty_query`), and a Conformance section
+  documents that the suite enforces the document instead of the
+  document just describing the code.
 
 ## [2.13.1] — 2026-12-02
 

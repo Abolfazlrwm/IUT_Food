@@ -208,6 +208,30 @@ def main():
     menu = r.get("data", [])
     check("get_menu_items_for_restaurant", len(menu) >= 4, f"n={len(menu)}")
 
+    # ---- global dish search (v2.14) -------------------------------------
+    # "Who serves X?" - one command across every approved kitchen.  The
+    # demo seed puts پیتزا in two different kitchens on purpose, so the
+    # answer must cross restaurants and each row must carry its kitchen.
+    r = admin.request({"command": "search_foods", "query": "پیتزا"})
+    foods = r.get("foods", [])
+    check("search_foods matches dishes across kitchens", r.get("success") is True
+          and len(foods) >= 3, f"n={len(foods)}")
+    check("search_foods rows carry their kitchen",
+          bool(foods) and all(row.get("restaurant_name") and row.get("restaurant_id")
+                              for row in foods), str(foods)[:90])
+    kitchens = {row.get("restaurant_name") for row in foods}
+    check("search_foods crosses restaurants",
+          "پیتزا پاردیس" in kitchens and "برگر بام" in kitchens, str(kitchens)[:90])
+
+    r = customer.request({"command": "search_foods", "query": "کوبیده"})
+    foods = r.get("foods", [])
+    check("customer searches dishes too", r.get("success") is True and len(foods) >= 1
+          and all("کوبیده" in row["name"] for row in foods), str(foods)[:90])
+
+    r = customer.request({"command": "search_foods", "query": "   "})
+    check("empty query rejected", r.get("success") is False
+          and r.get("error") == "empty_query", str(r)[:90])
+
     # ---- place order ----------------------------------------------------
     pizza = next(x for x in restaurants if x["name"] == "پیتزا پاردیس")
     customer_id = 2  # demo_customer
