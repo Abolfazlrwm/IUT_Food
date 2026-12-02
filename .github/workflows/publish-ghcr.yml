@@ -2,8 +2,16 @@ name: Publish server image to ghcr.io
 
 # The same Dockerfile that CI smoke-tests on every push gets published
 # here, but only deliberately: a manual dispatch, or a published GitHub
-# release.  The image is healthchecked before it is pushed - nothing
-# unhealthy leaves the pipeline.
+# release.  Each architecture is built on a native runner (amd64 on
+# ubuntu-24.04, arm64 on ubuntu-24.04-arm — no QEMU emulation), is
+# healthchecked before it leaves the pipeline, and the merge job folds
+# both into one manifest list:
+#
+#   ghcr.io/abolfazlrwm/iut-food-server:<tag>  →  linux/amd64 + linux/arm64
+#
+# The per-architecture tags (<tag>-amd64, <tag>-arm64) stay in the
+# package on purpose: they are what the manifest list is built from and
+# they make a broken platform debuggable in isolation.
 #
 # After the first run, pull with:
 #   docker pull ghcr.io/abolfazlrwm/iut-food-server:latest
@@ -18,9 +26,19 @@ permissions:
   packages: write
 
 jobs:
-  publish:
-    name: Build, healthcheck and push
-    runs-on: ubuntu-24.04
+  build:
+    name: Build, healthcheck and push (${{ matrix.pair }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+            pair: amd64
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            pair: arm64
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -40,14 +58,16 @@ jobs:
       - name: Log in to ghcr.io
         run: echo "${{ github.token }}" | docker login ghcr.io -u "$OWNER" --password-stdin
 
-      - name: Build the image
+      - name: Buildx on the docker-container driver
         run: |
-          docker build --build-arg APP_VERSION="$VERSION" \
-            -t "$IMAGE:$VERSION" -t "$IMAGE:latest" .
+          docker buildx create --use --driver docker-container --name "bx-${{ matrix.pair }}"
+          docker buildx inspect --bootstrap
 
-      - name: Healthcheck before push
+      - name: Build for ${{ matrix.platform }} and healthcheck
         run: |
-          docker run -d --name iut-hc "$IMAGE:latest"
+          docker buildx build --platform "${{ matrix.platform }}" --load \
+            --build-arg APP_VERSION="$VERSION" -t "$IMAGE:hc" .
+          docker run -d --name iut-hc "$IMAGE:hc"
           STATUS=starting
           for i in $(seq 1 12); do
             STATUS=$(docker inspect --format '{{.State.Health.Status}}' iut-hc 2>/dev/null || echo starting)
@@ -59,7 +79,35 @@ jobs:
           docker rm -f iut-hc > /dev/null
           [ "$STATUS" = "healthy" ] || { echo "container never went healthy"; exit 1; }
 
-      - name: Push both tags
+      - name: Push the per-architecture tag
         run: |
-          docker push "$IMAGE:$VERSION"
-          docker push "$IMAGE:latest"
+          docker buildx build --platform "${{ matrix.platform }}" \
+            --build-arg APP_VERSION="$VERSION" \
+            --tag "$IMAGE:$VERSION-${{ matrix.pair }}" --push .
+
+  merge:
+    name: Merge the platform manifests
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Resolve the version and the lowercase owner
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          if [ -n "${{ github.event.release.tag_name }}" ]; then
+            VERSION="${{ github.event.release.tag_name }}"
+          else
+            VERSION="v$(grep -oP '(?<=IUT_FOOD_VERSION ")[^"]+' src/common/version.h)"
+          fi
+          echo "OWNER=$OWNER" >> "$GITHUB_ENV"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "IMAGE=ghcr.io/$OWNER/iut-food-server" >> "$GITHUB_ENV"
+
+      - name: Log in to ghcr.io
+        run: echo "${{ github.token }}" | docker login ghcr.io -u "$OWNER" --password-stdin
+
+      - name: Create the manifest list and inspect it
+        run: |
+          docker buildx imagetools create \
+            -t "$IMAGE:$VERSION" -t "$IMAGE:latest" \
+            "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+          docker buildx imagetools inspect "$IMAGE:$VERSION"

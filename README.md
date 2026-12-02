@@ -223,9 +223,9 @@ Open `IUT-Food.pro` in Qt Creator *Configure Project* build & run. It builds bot
 Pull the image CI already builds, healthchecks and publishes:
 
 ```bash
-docker pull ghcr.io/abolfazlrwm/iut-food-server:v2.13.0 # or :latest
+docker pull ghcr.io/abolfazlrwm/iut-food-server:v2.13.1 # or :latest
 docker run -d -p 1234:1234 -v iut-food-data:/data \
-  ghcr.io/abolfazlrwm/iut-food-server:v2.13.0
+  ghcr.io/abolfazlrwm/iut-food-server:v2.13.1
 ```
 
 Or build it yourself from these sources:
@@ -236,10 +236,11 @@ docker compose up # builds the image and serves on 1234 with a named volume
 
 The image is a two-stage build (distro Qt 6 toolchain slim runtime with only the
 server and its Qt libraries) and is built *and* smoke-tested inside CI on every push.
-The [`publish-ghcr.yml`](.github/workflows/publish-ghcr.yml) workflow healthchecks the
-container once more and publishes it as
+The [`publish-ghcr.yml`](.github/workflows/publish-ghcr.yml) workflow healthchecks
+the container once more and publishes it as
 [ghcr.io/abolfazlrwm/iut-food-server](https://github.com/Abolfazlrwm/IUT_Food/pkgs/container/iut-food-server)
-with the version tag and `latest`.
+as a manifest list carrying **linux/amd64 and linux/arm64** (built on native
+runners, no emulation) with the version tag and `latest`.
 
 ### Option D — ready-made builds (Windows, Linux, macOS, Android)
 
@@ -253,7 +254,7 @@ each with a SHA-256 checksum. Grab them from
 | Linux x64 | `IUT-Food-<v>-linux-x64.tar.gz` | one folder: `iut-food-client` + `iut-food-server` on top, `docs/`, `licenses/`, optional `desktop/` menu-entry installer, `START-HERE.txt` (needs the distro Qt 6 runtime) |
 | Linux x64, Debian/Ubuntu | `iut-food_<v>_amd64.deb` | client + server with bundled Qt under `/opt/iut-food`, menu entry and icon — **no system Qt needed** |
 | macOS | `IUT-Food-<v>-macos.dmg` | the client `.app` carrying the brand icon (unsigned: right-click → *Open* on first launch) |
-| Android 8.0+ (arm64) | `IUT-Food-<v>-android-arm64.apk` | the client with the branded launcher icon, debug-signed; install + server connection in `docs/ANDROID.md` |
+| Android 8.0+ (arm64) | `IUT-Food-<v>-android-arm64.apk` | the client with the branded launcher icon, release-signed since 2.13.1 (debug-signed on older tags — uninstall before upgrading); install + server connection in `docs/ANDROID.md` |
 
 Every desktop archive extracts into one folder that explains itself:
 the two executables on top, documentation and licenses in their own
