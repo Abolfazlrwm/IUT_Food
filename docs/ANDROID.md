@@ -2,9 +2,9 @@
 
 Since v2.9.0 every release ships an **arm64-v8a APK** of the desktop
 client, built by CI from the same sources as the Windows/Linux/macOS
-artifacts.  The APK is signed with a debug key, so it installs on any
-modern Android device (Android 8.0 / API 26 or newer) without Play
-Store involvement.
+artifacts.  Since 2.13.1 the APK is **release-signed** (older tags were
+debug-signed); it installs on any modern Android device (Android 8.0 /
+API 26 or newer) without Play Store involvement.
 
 ## What the Android build is (and is not)
 
@@ -21,7 +21,11 @@ Store involvement.
    (checksum in `IUT-Food-<version>-android-checksums.txt`).
 2. Copy it to the phone and open it.  Android will ask to allow
    installation from that app ("install unknown apps") because the APK
-   is debug-signed — this is normal for direct-APK distribution.
+   is self-signed for direct distribution — this is normal.
+   **Upgrading from a 2.13.0 or older APK?** Those were signed with a
+   different (debug) key, so Android refuses the in-place update —
+   uninstall the old app first.  The local demo database resets with
+   it; the server data is untouched.
 3. Launch **IUT-Food**.  First run seeds a local demo database, exactly
    like the desktop client.
 
@@ -32,7 +36,7 @@ The phone needs to reach a running `iut-food-server`:
 1. Start the server on your machine (PC on the same Wi-Fi/LAN):
    ```bash
    docker run -d -p 1234:1234 -v iut-food-data:/data \
-     ghcr.io/abolfazlrwm/iut-food-server:v2.13.0
+     ghcr.io/abolfazlrwm/iut-food-server:v2.13.1
    # or the desktop binary you built yourself:
    ./iut-food-server --port 1234
    ```

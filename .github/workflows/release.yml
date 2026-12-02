@@ -4,8 +4,10 @@ name: Release
 #   - a portable Windows build (Qt DLLs bundled with windeployqt)
 #   - a portable Linux tarball plus a self-contained Debian package
 #   - a macOS DMG (client .app deployed with macdeployqt)
-#   - an Android APK (arm64-v8a, debug-signed) built with the Qt 6
-#     Android kit against the NDK on the GitHub runner
+#   - an Android APK (arm64-v8a) built with the Qt 6
+#     Android kit against the NDK on the GitHub runner, release-signed
+#     with the ANDROID_KEYSTORE_* repo secrets when they exist and
+#     debug-signed otherwise (same sources, same pipeline, either way)
 # Every desktop archive extracts into ONE folder: the two executables
 # (double-click launchers on Windows) on top, docs/ and licenses/
 # beside them and a bilingual START-HERE.txt so the first run is
@@ -204,7 +206,9 @@ jobs:
 
             Or run the server with no host Qt at all via Docker:
 
-                docker build -t iut-food-server . && docker run -p 1234:1234 iut-food-server
+                docker pull ghcr.io/abolfazlrwm/iut-food-server:${VERSION}
+                docker run -d -p 1234:1234 -v iut-food-data:/data \\
+                  ghcr.io/abolfazlrwm/iut-food-server:${VERSION}
 
           DESKTOP MENU ENTRY (optional)
             cd desktop && ./install-desktop.sh
@@ -265,6 +269,11 @@ jobs:
   android-apk:
     name: Android APK (arm64)
     runs-on: ubuntu-24.04
+    # Job-level so the signing step's `if` can see it (secrets are not
+    # usable in step-level conditionals). Empty value = no release key:
+    # the job falls back to the debug signature.
+    env:
+      ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -348,6 +357,33 @@ jobs:
           [ -n "$APK" ] || APK="$(ls build-android/**/*.apk 2>/dev/null | head -1)"
           [ -n "$APK" ] || { echo "no APK produced"; find build-android -name '*.apk'; exit 1; }
           cp "$APK" "$OUT"
+          sha256sum "$OUT" > "IUT-Food-${VERSION}-android-checksums.txt"
+
+      - name: Sign the APK with the release key
+        if: env.ANDROID_KEYSTORE_B64 != ''
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          OUT="IUT-Food-${VERSION}-android-arm64.apk"
+          # Newest build-tools on the runner ships zipalign + apksigner.
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          echo "$ANDROID_KEYSTORE_B64" | base64 -d > release-signing.p12
+          # The androiddeployqt output is debug-signed; zipalign then
+          # re-sign replaces the signature with the release one.
+          "$BT/zipalign" -f 4 "$OUT" "$OUT.aligned"
+          "$BT/apksigner" sign \
+            --ks release-signing.p12 \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD" \
+            --key-pass "pass:$ANDROID_KEY_PASSWORD" \
+            --out "$OUT.signed" "$OUT.aligned"
+          "$BT/apksigner" verify --print-certs "$OUT.signed"
+          mv "$OUT.signed" "$OUT"
+          rm -f "$OUT.aligned" release-signing.p12
+          # The checksum file must describe the signed artifact.
           sha256sum "$OUT" > "IUT-Food-${VERSION}-android-checksums.txt"
 
       - name: Upload to the release

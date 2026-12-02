@@ -3,7 +3,30 @@
 All notable changes to IUT-Food are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly loosely).
 
-## [Unreleased]
+## [2.13.1] — 2026-12-02
+
+The packaging professionalization release: no wire change and no
+database-schema change — everything here is about how IUT-Food is
+distributed, inspected and kept honest on the day after the release.
+
+### Added
+- **Release-signed Android APK** — the `android-apk` job signs with the
+  project's release key (RSA 4096, installed as the encrypted
+  `ANDROID_KEYSTORE_*` repo secrets) via zipalign + apksigner instead of
+  shipping the debug signature, and re-hashes the signed artifact so the
+  checksum file describes what is actually uploaded.  *Upgrade note: the
+  v2.13.0 APK was debug-signed, so Android refuses to install 2.13.1
+  over it — uninstall the old app first (the local demo data resets with
+  it).*  When the secrets are absent the pipeline still falls back to
+  the debug signature, so a fork can build the same tag unchanged.
+- **arm64 Docker image** — `publish-ghcr.yml` now builds each
+  architecture on a native runner (amd64 on `ubuntu-24.04`, arm64 on
+  `ubuntu-24.04-arm`, no QEMU emulation), healthchecks each before it
+  leaves the pipeline, and merges both into one manifest list on
+  `ghcr.io/abolfazlrwm/iut-food-server` — the version tag and `latest`
+  now carry `linux/amd64` and `linux/arm64`.  The per-architecture tags
+  (`<tag>-amd64`, `<tag>-arm64`) stay in the package so a broken
+  platform is debuggable in isolation.
 
 ### Changed
 - The evidence was regenerated from the real windows instead of being
@@ -22,13 +45,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly l
   published release builds it, healthchecks the container, and pushes
   `ghcr.io/abolfazlrwm/iut-food-server` with the version tag and `latest`.
 - README and the landing page lead with the published container now:
-  `docker pull ghcr.io/abolfazlrwm/iut-food-server:v2.13.0` comes before the
+  `docker pull ghcr.io/abolfazlrwm/iut-food-server:v2.13.1` comes before the
   build-it-yourself `docker compose up`, and both link the registry package.
 - The published image carries proper OCI labels.  It used to inherit the
   base image's `org.opencontainers.image.version: 24.04`, so the GHCR
   package page claimed the server is Ubuntu 24.04; the Dockerfile now
   labels title, description, source, license and the real release tag
   (passed from the publish workflow as `--build-arg APP_VERSION`).
+- Every Docker instruction a user can meet — README, the landing page,
+  `docs/ANDROID.md` and the START-HERE.txt inside each release archive —
+  pulls the published image instead of telling people to build it first.
 
 ## [2.13.0] — 2026-12-02
 
