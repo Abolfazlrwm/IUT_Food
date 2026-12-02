@@ -44,7 +44,6 @@ private slots:
 
 signals:
     void historyChanged();
-    void newChatMessage(int orderId, const QString &sender, const QString &message);
 
 private:
     void setupActions();
