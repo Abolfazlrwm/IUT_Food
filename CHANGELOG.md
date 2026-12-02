@@ -3,6 +3,32 @@
 All notable changes to IUT-Food are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly loosely).
 
+## [Unreleased]
+
+### Added
+- The protocol suite now covers what was only documented: the §10
+  connection guards (a flooded connection answers one
+  `rate_limit_error` and is disconnected; a >64 KiB frame is rejected
+  with `Message too large`) and the §13 graceful-shutdown goodbye (a
+  connected client receives `server_shutdown` before the socket closes;
+  CI passes `--shutdown-pid` on the Linux leg, where the suite owns the
+  server process).  85 checks on every push, 87 with the shutdown probe,
+  in plain mode and over TLS, plus the in-container Docker run.
+- `scripts/smoke_test.py --host` aims the suite at a remote deployment,
+  so the exact wire an Android client will speak can be verified from a
+  PC before the phone connects (`docs/ANDROID.md` gained the step).
+
+### Changed
+- `docs/PROTOCOL.md` truth pass against `connectionhandler.cpp`: the
+  authorization matrix now states what the code enforces (wallets are
+  self-service for every role, `get_menu_items_for_restaurant` serves
+  admins/customers any menu and restaurants only their own,
+  `set_meal_plan`/`get_meal_plan` rows added), the duplicated v2.7
+  sentence is gone, the §9 error table lists every discriminator the
+  wire carries (`account_locked`, `invalid_schedule`, `off_plan`,
+  `order_not_found`), and a Conformance section documents that the suite
+  enforces the document instead of the document just describing the code.
+
 ## [2.13.1] — 2026-12-02
 
 The packaging professionalization release: no wire change and no

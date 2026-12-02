@@ -53,7 +53,14 @@ jobs:
           "$SERVER" --port 1234 --db ci_server.db &
           SERVER_PID=$!
           sleep 3
-          python3 scripts/smoke_test.py || python scripts/smoke_test.py
+          # --shutdown-pid adds the §13 goodbye probe: after the protocol
+          # checks pass, the suite SIGTERMs the server it was given and
+          # expects the server_shutdown notification before the close.
+          # Linux only - os.kill(SIGTERM) on Windows is a hard
+          # TerminateProcess and would skip the goodbye.
+          FLAGS=""
+          if [ "$(uname -s | head -c 5)" = "Linux" ]; then FLAGS="--shutdown-pid $SERVER_PID"; fi
+          python3 scripts/smoke_test.py $FLAGS || python scripts/smoke_test.py $FLAGS
           STATUS=$?
           kill $SERVER_PID 2>/dev/null || true
           exit $STATUS

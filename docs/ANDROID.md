@@ -41,9 +41,20 @@ The phone needs to reach a running `iut-food-server`:
    ./iut-food-server --port 1234
    ```
 2. Find your PC's LAN IP (`ip addr` / `ipconfig`).
-3. In the client's login dialog open the **connection settings**
+3. **Verify the deployment before connecting the phone.** The protocol
+   test suite speaks the exact wire the Android client speaks — run it
+   from the PC against that server and it exercises the whole app
+   journey end-to-end (login, menus, orders, the per-order chat room,
+   wallet, coupons, TLS) plus the connection guards:
+   ```bash
+   python3 scripts/smoke_test.py --host <PC-LAN-IP> --port 1234
+   # with a TLS server: add --tls
+   ```
+   `All protocol checks passed.` means the phone will see exactly the
+   behaviour CI proves on every push.
+4. In the client's login dialog open the **connection settings**
    (host, port, TLS switch) and enter the IP and port `1234`.
-4. Sign in — order status updates and the order's own chat room are
+5. Sign in — order status updates and the order's own chat room are
    pushed to the phone in real time, same as on the desktop.
 
 Enable TLS on the server (`--tls-cert/--tls-key`, see

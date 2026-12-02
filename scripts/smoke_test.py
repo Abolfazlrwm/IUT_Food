@@ -1,20 +1,29 @@
 #!/usr/bin/env python3
-"""End-to-end protocol smoke test for the IUT-Food TCP server.
+"""End-to-end protocol test suite for the IUT-Food TCP server.
 
 Connects to the server like a real client would and exercises every
-command documented in docs/PROTOCOL.md - 81 checks covering the v2.2
-session authentication (login mints a token, every other command must
-present it, roles and ownership enforced server-side), the v2.13
-per-order chat rooms and the validated, targeted order notifications.
+command documented in docs/PROTOCOL.md — the v2.2 session
+authentication (login mints a token, every other command must present
+it, roles and ownership enforced server-side), the v2.13 per-order chat
+rooms, the validated, targeted order notifications, the v2.1 connection
+guards and the v2.4 graceful-shutdown goodbye.  It is also the
+deployment verifier for a phone: run it from a PC against the server
+the Android client is about to talk to (`--host`), in plain mode or
+over TLS (`--tls`), and the same wire the phone speaks is proven.
 
-By default the suite speaks plain TCP on port 1234.  With `--tls` the
-whole suite runs over an encrypted channel instead (a server started
-with --tls-cert/--tls-key), plus two extra checks for the handshake
-itself.  `--port` points it at a non-default port.
+By default the suite speaks plain TCP to 127.0.0.1:1234.  `--host` and
+`--port` point it at a remote deployment; `--tls` runs the whole suite
+over an encrypted channel (a server started with --tls-cert/--tls-key)
+plus two extra checks for the handshake itself.  `--shutdown-pid PID`
+adds the final §13 check: the suite SIGTERMs that server and expects
+the `server_shutdown` goodbye before the socket closes (used by CI,
+which owns the server process).
 """
 import argparse
 import datetime
 import json
+import os
+import signal
 import socket
 import ssl
 import sys
@@ -23,6 +32,7 @@ import uuid
 HOST = "127.0.0.1"
 PORT = 1234
 USE_TLS = False
+SHUTDOWN_PID = None
 failures = []
 
 
@@ -604,6 +614,89 @@ def main():
           r.get("success") is True, str(r)[:90])
     probe.close()
 
+    # ---- connection guards (v2.1): budget + frame cap -----------------------
+    # Both guards end with one explanatory rate_limit_error line and a
+    # closed connection.  They are per connection, so flooding a
+    # throwaway socket never disturbs the sessions above.
+    flood = Client("flood")
+    flood.sock.sendall(b"".join(b'{"command":"ping"}\n' for _ in range(80)))
+    saw_limit, flood_closed = False, False
+    fbuf = b""
+    try:
+        while True:
+            data = flood.sock.recv(65536)
+            if not data:
+                flood_closed = True
+                break
+            fbuf += data
+            while b"\n" in fbuf:
+                line, fbuf = fbuf.split(b"\n", 1)
+                msg = json.loads(line)
+                if (msg.get("type") == "rate_limit_error"
+                        and msg.get("message") == "Too many requests"):
+                    saw_limit = True
+    except (socket.timeout, ConnectionError, OSError):
+        pass
+    flood.close()
+    check("connection flood answers one rate_limit_error", saw_limit)
+    check("flooded connection is disconnected", flood_closed,
+          f"saw_limit={saw_limit}")
+
+    fat = Client("fat")
+    fat.sock.sendall(b'{"command":"ping","pad":"' + b"x" * (70 * 1024)
+                     + b'"}\n')
+    saw_big, fat_closed = False, False
+    fbuf = b""
+    try:
+        while True:
+            data = fat.sock.recv(65536)
+            if not data:
+                fat_closed = True
+                break
+            fbuf += data
+            while b"\n" in fbuf:
+                line, fbuf = fbuf.split(b"\n", 1)
+                msg = json.loads(line)
+                if (msg.get("type") == "rate_limit_error"
+                        and msg.get("message") == "Message too large"):
+                    saw_big = True
+    except (socket.timeout, ConnectionError, OSError):
+        pass
+    fat.close()
+    check("oversize frame answers Message too large", saw_big)
+    check("oversize-frame connection is disconnected", fat_closed,
+          f"saw_big={saw_big}")
+
+    # ---- graceful shutdown goodbye (v2.4, CI-only probe) ---------------------
+    # Requires ownership of the server process, so only the CI leg that
+    # booted the binary passes --shutdown-pid.  A connected client must
+    # receive the §13 goodbye line before the socket closes.
+    if SHUTDOWN_PID:
+        watch = Client("shutdown-watch")
+        r = watch.request({"command": "ping"})
+        check("shutdown probe: server alive before SIGTERM",
+              r.get("type") == "pong")
+        os.kill(SHUTDOWN_PID, signal.SIGTERM)
+        got_bye, eof = False, False
+        sbuf = b""
+        try:
+            while True:
+                data = watch.sock.recv(65536)
+                if not data:
+                    eof = True
+                    break
+                sbuf += data
+                while b"\n" in sbuf:
+                    line, sbuf = sbuf.split(b"\n", 1)
+                    msg = json.loads(line)
+                    if msg.get("type") == "server_shutdown":
+                        got_bye = True
+        except (socket.timeout, ConnectionError, OSError):
+            pass
+        watch.close()
+        check("SIGTERM delivers the server_shutdown goodbye", got_bye)
+        check("the goodbye is followed by a clean close", eof)
+
     print()
     if failures:
         print(f"❌ {len(failures)} failure(s): {failures}")
@@ -617,7 +710,15 @@ if __name__ == "__main__":
                         help="run the whole suite over TLS (self-signed)")
     parser.add_argument("--port", type=int, default=1234,
                         help="server port (default 1234)")
+    parser.add_argument("--host", default="127.0.0.1",
+                        help="server host (default 127.0.0.1; use the LAN "
+                             "address to verify a deployment for a phone)")
+    parser.add_argument("--shutdown-pid", type=int, default=None,
+                        help="pid of a server this suite may SIGTERM for the "
+                             "graceful-shutdown goodbye check (CI only)")
     args = parser.parse_args()
     USE_TLS = args.tls
+    HOST = args.host
     PORT = args.port
+    SHUTDOWN_PID = args.shutdown_pid
     main()

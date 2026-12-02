@@ -12,8 +12,6 @@ every response is one line ending with `\n`.
   their `type` field.
 - Since **v2.2** every command except `login` must carry the session
   token issued by the server (see §1). Since **v2.7** the exception
-  list has exactly one more member: the unauthenticated `ping` probe. Since **v2.7** the exception
-  list has exactly one more member: the unauthenticated `ping` probe. Since **v2.7** the exception
   list has exactly one more member: the unauthenticated `ping` probe.
 
 ---
@@ -94,11 +92,13 @@ session; ownership checks read the database.
 | Scope | Commands | Rule |
 |---|---|---|
 | public | `login` | no token required |
-| any session | `get_restaurants`, `validate_coupon`, `logout` | valid token |
+| any session | `get_restaurants`, `validate_coupon`, `get_meal_plan`, `logout` | valid token |
+| any session (scoped) | `get_menu_items_for_restaurant` | admins and customers read any menu; a restaurant session only its own |
+| any session (self) | `get_wallet_balance`, `charge_wallet`, `pay_from_wallet` | the wallet addressed by `user_id` must be the session's own — restaurants and admins carry one too |
 | chat room / order party | `send_chat_message`, `notify_order_placed` | v2.13: the caller must be the order's customer or its restaurant; the push travels between those parties only |
-| customer (self) | `place_order`, `get_wallet_balance`, `charge_wallet`, `pay_from_wallet`, `submit_review`, `update_profile` | the ids in the request must match the session's `user_id` |
-| restaurant (own) | `add_menu_item`, `update_menu_item`, `delete_menu_item`, `get_orders_for_restaurant` | `restaurant_id` must equal the session's `user_id`; menu edits verify the item belongs to the caller |
-| restaurant + customer | `update_order_status` | only for orders they own (customers confirm/cancel their own order, restaurants their own queue; admins may steer any order) |
+| customer (self) | `place_order`, `submit_review`, `update_profile` | the ids in the request must match the session's `user_id` |
+| restaurant (own) | `add_menu_item`, `update_menu_item`, `delete_menu_item`, `get_orders_for_restaurant`, `set_meal_plan` | `restaurant_id` must equal the session's `user_id`; menu edits verify the item belongs to the caller |
+| restaurant + customer | `update_order_status` | only for orders they own (each may steer its own order to any valid status; admins may steer any order) |
 | admin only | `get_users`, `block_user`, `unblock_user`, `delete_user`, `approve_restaurant`, `disapprove_restaurant`, `get_orders`, `get_reviews`, `get_coupons`, `create_coupon`, `toggle_coupon`, `get_server_stats` | session role must be `admin` |
 
 Failures answer `unauthorized` (no/invalid/expired token) or
@@ -302,6 +302,19 @@ Invalid status values are rejected by the database layer.  The status-
 change push is private (v2.13): it reaches the order's customer and its
 restaurant only — other connected sessions see nothing.
 
+### Conformance
+
+This document is **enforced, not just written**: `scripts/smoke_test.py`
+exercises every command above — plus the §10 connection guards and the
+§13 shutdown push — against a live server on every CI push, in plain
+mode and over TLS, and against the packaged artifacts of every release.
+Point it at any deployment (including the Docker image a phone will
+talk to) to verify it before letting clients connect:
+
+```bash
+python3 scripts/smoke_test.py --host <server-ip> --port 1234
+```
+
 ## 4. Chat (per-order rooms, v2.13)
 
 ### `send_chat_message`
@@ -467,8 +480,11 @@ Authentication/authorization failures (v2.2) answer with
 | `error` | Meaning | Typical cause |
 |---|---|---|
 | `unauthorized` | no valid session | token missing, forged or expired; also after `logout` |
-| `forbidden` | session lacks role/ownership | customer calling an admin command, touching a foreign wallet, editing another profile, publishing another restaurant's meal plan… |
+| `forbidden` | session lacks role/ownership | customer calling an admin command, touching a foreign wallet, editing another profile, publishing another restaurant's meal plan, chatting in a room you are not a party of… |
+| `account_locked` (v2.10) | username throttled | 5 consecutive failed logins; retry after `retry_after_seconds` |
+| `invalid_schedule` (v2.11) | pickup slot rejected | `scheduled_for` in the past, beyond 7 days, or malformed |
 | `off_plan` (v2.12) | dish not on that day's meal plan | scheduled order for a weekday the kitchen does not serve the dish |
+| `order_not_found` (v2.13) | the order row does not exist | `notify_order_placed` / `send_chat_message` with a bogus `order_id` |
 
 ## 10. Connection guards (v2.1)
 
