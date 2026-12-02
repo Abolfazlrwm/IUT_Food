@@ -36,7 +36,7 @@ The phone needs to reach a running `iut-food-server`:
 1. Start the server on your machine (PC on the same Wi-Fi/LAN):
    ```bash
    docker run -d -p 1234:1234 -v iut-food-data:/data \
-     ghcr.io/abolfazlrwm/iut-food-server:v2.13.1
+     ghcr.io/abolfazlrwm/iut-food-server:v2.14.0
    # or the desktop binary you built yourself:
    ./iut-food-server --port 1234
    ```

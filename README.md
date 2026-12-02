@@ -223,9 +223,9 @@ Open `IUT-Food.pro` in Qt Creator *Configure Project* build & run. It builds bot
 Pull the image CI already builds, healthchecks and publishes:
 
 ```bash
-docker pull ghcr.io/abolfazlrwm/iut-food-server:v2.13.1 # or :latest
+docker pull ghcr.io/abolfazlrwm/iut-food-server:v2.14.0 # or :latest
 docker run -d -p 1234:1234 -v iut-food-data:/data \
-  ghcr.io/abolfazlrwm/iut-food-server:v2.13.1
+  ghcr.io/abolfazlrwm/iut-food-server:v2.14.0
 ```
 
 Or build it yourself from these sources:
