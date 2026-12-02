@@ -55,3 +55,29 @@ Thumbs.db
 __pycache__/
 *.pyc
 .venv/
+
+# Sandbox working files — build tooling, generated deliverables and local
+# credentials. None of these belong in the published repository.
+node_modules/
+bun.lock
+package.json
+/download/
+/upload/
+/work/
+/skills/
+/tool-results/
+
+# One-off report/image tooling that lives next to the real project scripts.
+# Everything the repository ships from scripts/ stays tracked.
+/scripts/fix_toc_duplicate.py
+/scripts/gen_report_*.py
+/scripts/gen_report_*.js
+/scripts/merge_report.py
+/scripts/patch_docx_footers.py
+/scripts/vercel_deploy.py
+/scripts/report_*.pdf
+/scripts/report_*.html
+/scripts/benchmark.png
+/scripts/checkout.png
+/scripts/dark.png
+/scripts/hero.png
