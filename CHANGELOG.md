@@ -12,8 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly l
   with `Message too large`) and the §13 graceful-shutdown goodbye (a
   connected client receives `server_shutdown` before the socket closes;
   CI passes `--shutdown-pid` on the Linux leg, where the suite owns the
-  server process).  85 checks on every push, 87 with the shutdown probe,
-  in plain mode and over TLS, plus the in-container Docker run.
+  server process).  86 checks run against the real server on every push
+  (88 on the TLS leg, which adds its two handshake checks), 89 on the
+  Linux CI leg with the shutdown probe, plus the in-container Docker
+  run.
 - `scripts/smoke_test.py --host` aims the suite at a remote deployment,
   so the exact wire an Android client will speak can be verified from a
   PC before the phone connects (`docs/ANDROID.md` gained the step).
