@@ -3,6 +3,25 @@
 All notable changes to IUT-Food are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly loosely).
 
+## [Unreleased]
+
+### Changed
+- The evidence was regenerated from the real windows instead of being
+  hand-maintained: the `screenshots` and `benchmark` CI jobs ran on
+  `workflow_dispatch`, the docs gallery now shows the post-emoji-sweep UI
+  (status bars pinning `سرور v2.13.0`), and `docs/benchmark-results.json`
+  carries a fresh CI-runner record labeled `v2.13.0` (367 req/s, p50 3.5 ms,
+  p99 13.2 ms) with the v2.4.0 record moved to
+  `docs/benchmark-results-baseline.json`. The benchmark chart script now
+  reads both bar labels from the JSON records, so it can no longer drift
+  into a hard-coded claim.
+- Every GitHub Action in the workflows is pinned by commit SHA (checkout,
+  install-qt-action, upload-artifact, setup-java) — a version tag alone
+  moves under its owner; a SHA does not. A new `publish-ghcr.yml` publishes
+  the server image that CI already smoke-tests: `workflow_dispatch` or a
+  published release builds it, healthchecks the container, and pushes
+  `ghcr.io/abolfazlrwm/iut-food-server` with the version tag and `latest`.
+
 ## [2.13.0] — 2026-12-02
 
 The "mind your own business" release: per-order chat rooms and targeted

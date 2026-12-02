@@ -1,18 +1,18 @@
 {
-  "label": "v2.3.0 baseline - rollback journal, per-call prepare",
+  "label": "v2.4.0 - WAL + prepared-statement reuse",
   "clients": 50,
   "requests_per_client": 20,
   "pacing_rps_per_client": null,
   "total_requests": 1000,
-  "wall_seconds": 2.5,
-  "requests_per_second": 399.7,
-  "login_seconds_mean": 1.252,
+  "wall_seconds": 2.46,
+  "requests_per_second": 406.5,
+  "login_seconds_mean": 1.236,
   "latency_ms": {
-    "mean": 4.02,
-    "p50": 1.7,
-    "p90": 2.14,
-    "p95": 2.3,
-    "p99": 3.52,
-    "max": 2362.67
+    "mean": 10.09,
+    "p50": 1.06,
+    "p90": 1.64,
+    "p95": 1.86,
+    "p99": 2.78,
+    "max": 2234.03
   }
 }

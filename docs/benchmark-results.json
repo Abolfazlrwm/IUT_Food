@@ -1,18 +1,18 @@
 {
-  "label": "v2.4.0 - WAL + prepared-statement reuse",
+  "label": "v2.13.0",
   "clients": 50,
   "requests_per_client": 20,
   "pacing_rps_per_client": null,
   "total_requests": 1000,
-  "wall_seconds": 2.46,
-  "requests_per_second": 406.5,
-  "login_seconds_mean": 1.236,
+  "wall_seconds": 2.73,
+  "requests_per_second": 366.9,
+  "login_seconds_mean": 1.338,
   "latency_ms": {
-    "mean": 10.09,
-    "p50": 1.06,
-    "p90": 1.64,
-    "p95": 1.86,
-    "p99": 2.78,
-    "max": 2234.03
+    "mean": 13.52,
+    "p50": 3.54,
+    "p90": 7.56,
+    "p95": 9.66,
+    "p99": 13.2,
+    "max": 2362.82
   }
 }
