@@ -47,8 +47,8 @@ private slots:
         QVERIFY(db.approveRestaurant(pizzaId));
         QVERIFY(db.addFoodItem(pizzaId, QStringLiteral("پیتزا کوبیده‌ای"), 320000.0,
                                QStringLiteral("خمیر ایتالیایی")));
-        QVERIFY(db.addFoodItem(pizzaId, QStringLiteral("سیب‌زمینی سرخ‌کرده"), 90000.0,
-                               QStringLiteral("خلالی")));
+        QVERIFY(db.addFoodItem(pizzaId, QStringLiteral("سیب‌زمینی سرخ‌کرده"),
+                               90000.0, QStringLiteral("خلالی")));
 
         // ...and a kitchen that was never approved, seeded below the
         // public API on purpose (addFoodItem refuses unapproved rows, so
@@ -59,9 +59,8 @@ private slots:
         const int ghostId = db.getUserId(QStringLiteral("search_ghost"));
         QVERIFY(ghostId > 0);
         QSqlQuery raw;
-        raw.prepare(QStringLiteral(
-            "INSERT INTO foods (restaurant_id, name, price, description) "
-            "VALUES (:r, :n, :p, :d)"));
+        raw.prepare(QStringLiteral("INSERT INTO foods (restaurant_id, name, price, description) "
+                                   "VALUES (:r, :n, :p, :d)"));
         raw.bindValue(QStringLiteral(":r"), ghostId);
         raw.bindValue(QStringLiteral(":n"), QStringLiteral("پیتزا مخفی"));
         raw.bindValue(QStringLiteral(":p"), 100000.0);

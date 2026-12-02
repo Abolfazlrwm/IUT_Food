@@ -168,8 +168,8 @@ void RestaurantListDialog::populateFoodListFromDb()
 
 void RestaurantListDialog::onFoodsReceived(const QJsonObject &message)
 {
-    if (message.value(QLatin1String("command")).toString() != QLatin1String("search_foods")
-        || message.value(QLatin1String("success")).toBool() != true)
+    if (message.value(QLatin1String("command")).toString() != QLatin1String("search_foods") ||
+        message.value(QLatin1String("success")).toBool() != true)
         return;
 
     // Server rows are authoritative; local-only rows (kitchens that
@@ -207,7 +207,8 @@ void RestaurantListDialog::renderFoodList(const QJsonArray &rows)
     m_foodList->setVisible(count > 0);
     if (count > 0)
         m_foodHeader->setText(
-            QStringLiteral("غذاهای مرتبط با «%1» — %2 نتیجه در همه‌ی رستوران‌ها")
+            QStringLiteral(
+                "غذاهای مرتبط با «%1» — %2 نتیجه در همه‌ی رستوران‌ها")
                 .arg(m_nameFilter.trimmed())
                 .arg(count));
     applyDishFilter();
@@ -238,8 +239,7 @@ void RestaurantListDialog::applyDishFilter()
         QString name = m_foodList->item(row)->data(Qt::UserRole).toString();
         name.remove(QChar(0x200C));
         name.remove(QChar(0x200F));
-        m_foodList->item(row)->setHidden(!showAll &&
-                                         !name.contains(needle, Qt::CaseInsensitive));
+        m_foodList->item(row)->setHidden(!showAll && !name.contains(needle, Qt::CaseInsensitive));
     }
 }
 
