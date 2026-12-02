@@ -31,9 +31,10 @@ The phone needs to reach a running `iut-food-server`:
 
 1. Start the server on your machine (PC on the same Wi-Fi/LAN):
    ```bash
-   ./iut-food-server --port 1234          # desktop binary
-   # or Docker:
-   docker run -p 1234:1234 iut-food-server
+   docker run -d -p 1234:1234 -v iut-food-data:/data \
+     ghcr.io/abolfazlrwm/iut-food-server:v2.13.0
+   # or the desktop binary you built yourself:
+   ./iut-food-server --port 1234
    ```
 2. Find your PC's LAN IP (`ip addr` / `ipconfig`).
 3. In the client's login dialog open the **connection settings**
