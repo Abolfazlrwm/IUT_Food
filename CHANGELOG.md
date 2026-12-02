@@ -3,6 +3,57 @@
 All notable changes to IUT-Food are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly loosely).
 
+## [2.13.0] — 2026-12-02
+
+The "mind your own business" release: per-order chat rooms and targeted
+order notifications.  Before this, every chat line and every order
+event reached every connected client — harmless in the one-cafeteria
+demo, wrong in the multi-restaurant world the server actually serves.
+
+### Added
+- **Per-order chat rooms** — an order's room has exactly two members:
+  the customer who placed it and the restaurant that owns it.  The
+  server refuses everybody else with `forbidden` (admins included —
+  moderation is the audit trail's job, not eavesdropping).  The
+  restaurant's گفت‌وگو tab grew an order picker (سفارش #id — status),
+  so a kitchen speaks into a specific order's room instead of shouting
+  into a lobby; the customer's tracker page now also *renders* the
+  incoming replies, which previously were relayed into a signal nobody
+  consumed.
+- **Sender names are stamped by the server** — the `sender` field a
+  client sends is ignored, and the wire carries the authenticated
+  session's username.  A spoofed «پیام از مدیریت» can no longer cross
+  the wire.
+- **New-order announcements are validated and targeted** —
+  `notify_order_placed` requires the order row to exist
+  (`order_not_found`), only the order's own buyer may announce it
+  (`forbidden`), and every field of the push (restaurant, total,
+  customer name) is read back from the database row instead of the
+  caller's payload.  It now also answers `{"success": true}` so the
+  sender knows the kitchen actually heard it.
+- **Private status pushes** — `order_status_update_notification` and
+  `new_order_notification` reach the order's two parties only; the
+  rest of the campus sees nothing.
+- `chatroom_tests` (5 cases, a real server with three concurrent
+  sessions): outsiders refused and hearing nothing, server-stamped
+  senders, validated + targeted announcements, private confirm/deliver
+  pushes both ways.
+
+### Changed
+- `smoke_test.py` grew the room checks — an outside admin refused and
+  hearing nothing, buyer→kitchen→buyer round trip, spoofed sender
+  ignored, bogus/foreign announcements refused — **81 checks** now;
+  the old chat-broadcast and notify-broadcast assertions are gone with
+  the behaviour they pinned.
+- `docs/PROTOCOL.md` rewrites §4 for the room semantics, adds the
+  `order_not_found` error and moves the two commands to a "chat room /
+  order party" row in the authorization table; `docs/ARCHITECTURE.md`
+  updates the request-lifecycle step 6 and the server module row.
+- Restaurant clients that still send the old lobby message (no
+  `order_id`) get an explicit `order_not_found` answer instead of a
+  silent broadcast; the v2.7 login handshake already flags them as
+  outdated.
+
 ## [2.12.0] — 2026-12-01
 
 The "what does the kitchen cook today?" release: weekly meal plans, the

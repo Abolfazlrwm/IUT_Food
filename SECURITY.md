@@ -45,7 +45,7 @@ for the verification:
 - The desktop client is a trusted demo client: the customer checkout
   path can also run **offline** against its local SQLite cache, in which
   case those orders never reach the server's audit trail until the
-  broadcast round-trip (`notify_order_placed`).
+  validated announcement round-trip (`notify_order_placed`).
 - Admin endpoints return unbounded lists (no pagination) — fine for a
   campus, not for ten-thousand-row tables.
 

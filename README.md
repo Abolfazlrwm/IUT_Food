@@ -26,8 +26,8 @@ course project at Isfahan University of Technology). It ships as two Qt applicat
 
 | App | What it does |
 |---|---|
-| **`iut-food-client`** (GUI) | Customers browse restaurants, order food, pay from a wallet, redeem coupons, track orders live and chat. Restaurant owners manage their profile, menu, weekly plan and incoming orders. Admins watch over users, coupons, orders and live reports. |
-| **`iut-food-server`** (console) | A TCP server (newline-delimited JSON) that owns the remote database, authenticates logins, and broadcasts order-status changes, chat messages and new-order events to every connected client. |
+| **`iut-food-client`** (GUI) | Customers browse restaurants, order food, pay from a wallet, redeem coupons, track orders live and chat per order. Restaurant owners manage their profile, menu, weekly plan and incoming orders. Admins watch over users, coupons, orders and live reports. |
+| **`iut-food-server`** (console) | A TCP server (newline-delimited JSON) that owns the remote database, authenticates logins, and routes order events to exactly the sessions involved: status changes, chat messages and new-order pushes travel between the order's customer and its restaurant — no one else. |
 
 The client is offline-first: it keeps a local SQLite cache and degrades gracefully when the
 server is not running, then syncs through the server whenever it is available.
@@ -76,13 +76,20 @@ closing the client stops the demo and restores your data. Variants:
 **Ordering.** Customers search and filter restaurants (instant, ZWNJ-tolerant
 search inside the list and inside every menu), manage a cart, pay from a wallet
 or cash, redeem percent/fixed coupons, track orders through the live
-`placed → confirmed → shipped → delivered` pipeline, chat per order, rate and
-reorder. Checkout can also target a future pickup slot: at least 30 minutes
-ahead, at most a week out, validated by the server and shown on every
-dashboard. Since v2.12 the reservation is checked against the restaurant's
-weekly meal plan — the campus suites' signature idea: a dish the kitchen does
-not serve that weekday is refused with the day's Persian name, and the plan
-itself is published and read inside the app.
+`placed → confirmed → shipped → delivered` pipeline, chat inside the order's
+private room, rate and reorder. Checkout can also target a future pickup slot:
+at least 30 minutes ahead, at most a week out, validated by the server and shown
+on every dashboard. Since v2.12 the reservation is checked against the
+restaurant's weekly meal plan — the campus suites' signature idea: a dish the
+kitchen does not serve that weekday is refused with the day's Persian name, and
+the plan itself is published and read inside the app.
+
+**Private order rooms.** Since v2.13 every order has exactly one chat room and
+its members are fixed: the buyer and the kitchen. The server refuses outsiders
+with `forbidden`, names the sender itself (a client-supplied `sender` field is
+ignored), validates the new-order announcement against the database row before
+pushing it, and delivers status changes only to the two parties involved — in a
+multi-restaurant deployment, one cafeteria's traffic never reaches another.
 
 **Roles.** Restaurant owners edit profile and menu, publish their weekly plan
 (a dishes × weekdays grid, closed days simply stay unticked) and work a
@@ -123,7 +130,7 @@ flowchart LR
     end
 
     subgraph server["iut-food-server (QCoreApplication)"]
-        SRV["Server (QTcpServer)\nbroadcast hub"]
+        SRV["Server (QTcpServer)\nnotification router"]
         CH["ConnectionHandler\n1 per client"]
         SM["SessionManager\n256-bit tokens"]
         SDB[("server.db")]
@@ -250,7 +257,9 @@ per-user app-data directory; Windows and Linux stay portable
 5. At checkout type coupon **`WELCOME20`** → watch 20 % come off, then pay from the wallet.
 6. A live **tracking window** opens — start a **second** client instance →
    **پنل رستوران** → log in with `pizza_pardis` / `123456` → confirm & ship the order →
-   watch the tracker jump steps in the first window instantly. Say hi in the chat tab.
+   watch the tracker jump steps in the first window instantly. Open the order in
+   the profile and say hi — the kitchen sees it in its own گفت‌وگو tab, and a
+   third client logged in as another restaurant sees neither side.
 7. Profile → **کیف پول** → top up, check the transaction log; open an old order → **سفارش دوباره**.
 8. **پنل مدیریت** (any client) → manage users, create coupons, render the live charts.
 9. In a restaurant panel, open **برنامه هفتگی منو** and tick the dishes each
@@ -314,7 +323,7 @@ driven by the `--healthcheck` probe (a `ping` round trip), so
 
 ## Tests
 
-### Unit tests — sixteen Qt Test suites
+### Unit tests — seventeen Qt Test suites
 
 The business rules are covered by Qt Test suites that run against a scratch SQLite
 database (and one suite against the official RFC vectors):
@@ -330,13 +339,14 @@ database (and one suite against the official RFC vectors):
 | `orders_tests` | canonical status machine, item snapshots, cancel path, reservation rules + scheduled-order round trip |
 | `mealplan_tests` | Saturday-based weekday mapping, plan replacement, per-day lookup, malformed-plan rejection, cascade cleanup |
 | `users_tests` | registration/login, blocking, transparent legacy-hash migration |
-| `tls_tests` | TLS handshake against the bundled certificate, encrypted login/wallet round-trip, chat broadcast over TLS, plain-text clients rejected |
+| `tls_tests` | TLS handshake against the bundled certificate, encrypted login/wallet round-trip, a chat room round-trip over TLS, plain-text clients rejected |
 | `logger_tests` | level filtering, size-based rotation generations, stderr-only fallback, level parser |
 | `backup_tests` | snapshot validity over a second connection, retention pruning, disabled and missing-source modes, failure-path connection hygiene |
 | `audit_tests` | JSONL record shape, rotation generations, disabled mode |
 | `metrics_tests` | Prometheus text format shape, live gauges, real HTTP 200/404/405 round trips |
 | `csv_tests` | RFC 4180 quoting, CRLF rows, UTF-8 BOM (and the Qt BOM-decoder gotcha), Persian text |
 | `handshake_tests` | ping/pong with version, login version fields, outdated-client warning (real server) |
+| `chatroom_tests` | per-order chat rooms against a real server: outsiders refused and hearing nothing, server-stamped sender names, validated + targeted order announcements, private status pushes |
 
 ```bash
 ctest --test-dir build --output-on-failure
@@ -344,11 +354,11 @@ ctest --test-dir build --output-on-failure
 ctest --preset linux-release
 ```
 
-### End-to-end smoke test — 72 protocol checks
+### End-to-end smoke test — 81 protocol checks
 
 `scripts/smoke_test.py` speaks the wire protocol against a running server and exercises
 every command — login and session tokens, filters, menu, ordering, the weekly plan,
-status pushes, chat broadcast, reviews, wallet, coupons and user administration —
+status pushes, the per-order chat rooms, reviews, wallet, coupons and user administration —
 **plus a dedicated security section**: unauthenticated/forged tokens, foreign wallets
 and profiles, the admin role matrix, server stats and logout revocation.
 
@@ -397,7 +407,7 @@ IUT-Food/
 ├── src/
 │ ├── common/ # shared data layer (SQLite, models, status machine, demo seed, version.h)
 │ ├── client/ # Qt Widgets GUI (customer, restaurant, admin) + TCP client
-│ └── server/ # console TCP server (broadcasts + JSON command dispatch)
+│ └── server/ # console TCP server (per-order notification routing + JSON dispatch)
 ├── resources/ # qrc: WebP icons + bundled Vazirmatn fonts
 ├── fonts/ # Vazirmatn (SIL OFL 1.1)
 ├── docs/
@@ -414,7 +424,7 @@ IUT-Food/
 │ ├── benchmark.py # latency / throughput harness
 │ ├── screenshot_driver.cpp # offscreen capture driver for the docs
 │ └── convert_screenshots.py # PNG → WebP for the gallery
-├── tests/ # sixteen Qt Test suites (run with ctest)
+├── tests/ # seventeen Qt Test suites (run with ctest)
 ├── Dockerfile # two-stage server image (+ docker-compose.yml)
 ├── CMakePresets.json # linux-release / linux-debug / linux-asan / windows-release
 ├── .clang-format # style + tidy baseline
@@ -437,7 +447,7 @@ IUT-Food/
 - [x] Account lockout + instant search, borrowed from the campus comparison pass (v2.10)
 - [x] Scheduled reservations with pickup slots (v2.11)
 - [x] Weekly meal plans the reservations aim at (v2.12)
-- [ ] Per-order chat rooms instead of global broadcast
+- [x] Per-order chat rooms and targeted order notifications (v2.13)
 - [ ] WebSocket transport option
 - [ ] Telegram bot for order notifications
 
@@ -464,6 +474,8 @@ test) and match the existing code style (4 spaces, `QStringLiteral`, documented 
 پشتیبان‌گیری و گزارش حسابرسی، معیارهای Prometheus، بسته‌های بومی برای ویندوز/لینوکس/مک/اندروید،
 قفل حساب پس از ورودهای ناموفق، جستجوی زنده و رزرو سفارش برای زمان آینده به آن اضافه شدند.
 از نسخهٔ ۲.۱۲ هر رستوران «برنامه هفتگی» خود را منتشر می‌کند و رزروها با همان برنامه کنترل می‌شوند.
+از نسخهٔ ۲.۱۳ گفت‌وگوی هر سفارش یک اتاق خصوصی است: پیام‌ها و رویدادهای سفارش فقط بین مشتری و رستوران
+همان سفارش رد و بدل می‌شود، نام فرستنده را سرور ثبت می‌کند و هیچ نفر سومی پیام‌ها را نمی‌بیند.
 رابط کاربری کاملاً فارسی و راست‌به‌چپ است و داده‌های نمونه در اولین اجرا ساخته می‌شوند.
 
  اگر این پروژه برایتان مفید بود، یک ستاره بزنید!

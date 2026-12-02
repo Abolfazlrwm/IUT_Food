@@ -54,7 +54,7 @@ on a USB stick:
 - the same sources build native artifacts for **four platforms**
   (Windows zip, Linux tarball + deb, macOS dmg, Android APK) with
   checksums, icons and a bilingual START-HERE in every archive
-- Docker image, smoke-test suite, 15 unit-test suites, CI on every
+- Docker image, smoke-test suite, 17 unit-test suites, CI on every
   push, and a citable repo (`CITATION.cff`)
 
 That combination - "clone it, run it, read every byte that crosses
