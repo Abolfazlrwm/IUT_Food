@@ -24,6 +24,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly l
 - README and the landing page lead with the published container now:
   `docker pull ghcr.io/abolfazlrwm/iut-food-server:v2.13.0` comes before the
   build-it-yourself `docker compose up`, and both link the registry package.
+- The published image carries proper OCI labels.  It used to inherit the
+  base image's `org.opencontainers.image.version: 24.04`, so the GHCR
+  package page claimed the server is Ubuntu 24.04; the Dockerfile now
+  labels title, description, source, license and the real release tag
+  (passed from the publish workflow as `--build-arg APP_VERSION`).
 
 ## [2.13.0] — 2026-12-02
 

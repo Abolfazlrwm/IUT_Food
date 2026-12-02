@@ -20,6 +20,18 @@ RUN cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
     && cmake --build build -j"$(nproc)" --target iut-food-server
 
 FROM ubuntu:24.04
+
+# Without these labels the image silently inherits the base image's
+# "org.opencontainers.image.version: 24.04", so the GHCR package page and
+# any inspector claim the server is Ubuntu 24.04.  The publish workflow
+# passes the real release tag via --build-arg APP_VERSION.
+ARG APP_VERSION=dev
+LABEL org.opencontainers.image.title="IUT-Food server" \
+      org.opencontainers.image.description="Headless Qt TCP server for the IUT-Food campus food-ordering app - per-order chat rooms, wallets, admin tools" \
+      org.opencontainers.image.source="https://github.com/Abolfazlrwm/IUT_Food" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.version="${APP_VERSION}"
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libqt6core6t64 libqt6network6t64 libqt6sql6t64 libqt6sql6-sqlite \
     && rm -rf /var/lib/apt/lists/*
