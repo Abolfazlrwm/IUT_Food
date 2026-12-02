@@ -90,6 +90,11 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     steps:
+      # The version fallback greps src/common/version.h, so the sources
+      # must be here even though nothing is built in this job.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
       - name: Resolve the version and the lowercase owner
         run: |
           OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
