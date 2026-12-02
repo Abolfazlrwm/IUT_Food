@@ -66,7 +66,7 @@ flowchart TB
 | `PasswordHasher` | `src/common` | Salted PBKDF2-HMAC-SHA256; transparent one-time upgrade of legacy unsalted hashes at login. |
 | `version.h` | `src/common` | The single release string; CMake parses it, every binary and the About dialog read it — one line to bump a release. |
 | `NetworkManager` | `src/client` | Singleton TCP client. Newline-delimited JSON, TLS option, session-token attachment, and a parking queue so panels can fire queries before the login round-trip finishes. Since v2.8 it also exposes the server-announced release. |
-| `Server` / `ConnectionHandler` | `src/server` | `QTcpServer` accepts; one handler per connection reads frames, rate-limits, enforces the session, dispatches commands and pushes broadcasts (order status, chat, shutdown). |
+| `Server` / `ConnectionHandler` | `src/server` | `QTcpServer` accepts; one handler per connection reads frames, rate-limits, enforces the session, dispatches commands and routes per-order notifications. Since v2.13 the routing is targeted: chat and order events travel only between the order's customer and its restaurant (server-wide pushes remain for `server_shutdown`). |
 | `SessionManager` | `src/server` | 256-bit random tokens, 30-minute sliding idle lifetime, role per session, logout revocation, store cap. |
 | `RateLimiter` | `src/server` | Token bucket per connection; bursts shed with a `rate_limited` error before they reach the dispatch. |
 | `MetricsServer` | `src/server` | One-shot HTTP/1.0 responder on `--metrics-port`; the same counters the admin health tab reads. |
@@ -88,9 +88,11 @@ flowchart TB
 5. **Data** — `DataBaseHandler` runs a prepared statement; wallet moves
    run inside a transaction (payment → order row, or nothing).
 6. **Answer + push** — the reply goes back on the same socket;
-   state changes are additionally broadcast to every other session
-   (`order_status_update_notification`, `new_chat_message_notification`),
-   which is what makes the live tracker move in the customer's window.
+   order events are additionally delivered to exactly the sessions
+   involved (v2.13): `order_status_update_notification` and
+   `new_chat_message_notification` reach the order's customer and its
+   restaurant, which is what makes the live tracker move in the
+   customer's window while the rest of the campus stays oblivious.
 7. **Client lands** — `NetworkManager` re-emits typed signals
    (`restaurantsReceived`, `orderStatusUpdated`, `operationResult`,
    `serverVersionReceived`); windows update in place, no polling.

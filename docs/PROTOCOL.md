@@ -94,7 +94,8 @@ session; ownership checks read the database.
 | Scope | Commands | Rule |
 |---|---|---|
 | public | `login` | no token required |
-| any session | `get_restaurants`, `validate_coupon`, `send_chat_message`, `notify_order_placed`, `logout` | valid token |
+| any session | `get_restaurants`, `validate_coupon`, `logout` | valid token |
+| chat room / order party | `send_chat_message`, `notify_order_placed` | v2.13: the caller must be the order's customer or its restaurant; the push travels between those parties only |
 | customer (self) | `place_order`, `get_wallet_balance`, `charge_wallet`, `pay_from_wallet`, `submit_review`, `update_profile` | the ids in the request must match the session's `user_id` |
 | restaurant (own) | `add_menu_item`, `update_menu_item`, `delete_menu_item`, `get_orders_for_restaurant` | `restaurant_id` must equal the session's `user_id`; menu edits verify the item belongs to the caller |
 | restaurant + customer | `update_order_status` | only for orders they own (customers confirm/cancel their own order, restaurants their own queue; admins may steer any order) |
@@ -243,15 +244,23 @@ instead of an order-now request:
 - the desktop checkout exposes the same rules through a calendar picker
   clamped to the valid window (`checkoutdialog.cpp`)
 
-### `notify_order_placed`
+### `notify_order_placed` (v2.13: validated, targeted)
 Clients that write orders to the shared database directly (offline-first)
-use this **informational broadcast** so the other live sessions learn
-about the order without re-inserting it:
+use this command so the restaurant's live sessions learn about the order
+without re-inserting it.  Since v2.13 it is neither a broadcast nor a
+trust-the-caller command:
+
+- the order row must exist (`order_not_found` otherwise),
+- only the order's own customer may announce it (`forbidden` otherwise),
+- every field of the push is read back from the database row — the
+  caller's `restaurant_id` / `total_price` / `customer` are ignored.
 ```json
 → {"command": "notify_order_placed", "order_id": 12, "restaurant_id": 4,
    "total_price": 328000, "customer": "demo_customer"}
 
-⟳ push to all other clients:
+← {"type": "response", "command": "notify_order_placed", "success": true}
+
+⟳ push to the owning restaurant's sessions only:
 {"type": "new_order_notification",
  "data": {"order_id": 12, "restaurant_id": 4, "total_price": 328000,
           "customer": "demo_customer"}}
@@ -285,25 +294,43 @@ Restaurant-scoped variant that also resolves the customer username:
 
 ← {"type": "response", "command": "update_order_status", "success": true}
 
-⟳ push to all other clients:
+⟳ push to the order's customer + restaurant only (v2.13):
 {"type": "order_status_update_notification",
  "data": {"order_id": 3, "new_status": "confirmed"}}
 ```
-Invalid status values are rejected by the database layer.
+Invalid status values are rejected by the database layer.  The status-
+change push is private (v2.13): it reaches the order's customer and its
+restaurant only — other connected sessions see nothing.
 
-## 4. Chat
+## 4. Chat (per-order rooms, v2.13)
 
 ### `send_chat_message`
-No direct reply — the message is **broadcast to every other connected
-client**, which filter by `order_id` in the UI.
+Since v2.13 chat is private to one order: the room's members are the
+order's customer and the order's restaurant, and nobody else.  The
+command therefore requires a real order and a party of that order:
+
+- the order must exist — `success: false` + `"error": "order_not_found"`,
+- the sender must be that order's customer or its restaurant —
+  `success: false` + `"error": "forbidden"` otherwise (an admin is not
+  a room member either),
+- the `sender` field of the request is ignored: the server names the
+  speaker on the wire from the authenticated session, so a spoofed
+  name never reaches the other side.
+
+The reply is `{"success": true}`; the message itself travels as a push
+to the room's other sessions (every window of both parties, not the
+originating connection — it rendered its own line already):
 ```json
 → {"command": "send_chat_message", "order_id": 3,
-   "sender": "پیتزا پاردیس", "message_text": "سلام، سفارش آماده است"}
+   "message_text": "سلام، سفارش آماده است"}
 
-⟳ push to all other clients:
+← {"type": "response", "command": "send_chat_message", "success": true}
+
+⟳ push to the order's customer + restaurant (except the sender's own
+  connection):
 {"type": "new_chat_message_notification",
- "data": {"command": "send_chat_message", "order_id": 3,
-          "sender": "پیتزا پاردیس", "message_text": "سلام، سفارش آماده است"}}
+ "data": {"order_id": 3, "sender": "pizza_pardis",
+          "message_text": "سلام، سفارش آماده است"}}
 ```
 
 ## 5. Reviews
@@ -527,8 +554,9 @@ identical to plain mode.
 `tests/tls_tests.cpp` boots a real server in-process with the bundled
 `tests/certs/*.pem` fixtures and verifies: the handshake presents the
 expected certificate, login + wallet round-trips stay encrypted, a chat
-broadcast reaches a second TLS client, and a plain-text client is
-rejected. The suite skips itself when the Qt build has no TLS backend.
+room round-trip between an order's two parties reaches the kitchen over
+TLS, and a plain-text client is rejected. The suite skips itself when
+the Qt build has no TLS backend.
 
 ## 13. Server logging (v2.4)
 

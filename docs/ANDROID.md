@@ -38,8 +38,8 @@ The phone needs to reach a running `iut-food-server`:
 2. Find your PC's LAN IP (`ip addr` / `ipconfig`).
 3. In the client's login dialog open the **connection settings**
    (host, port, TLS switch) and enter the IP and port `1234`.
-4. Sign in — order status updates, chat and the live tracker are
-   broadcast to the phone in real time, same as on the desktop.
+4. Sign in — order status updates and the order's own chat room are
+   pushed to the phone in real time, same as on the desktop.
 
 Enable TLS on the server (`--tls-cert/--tls-key`, see
 `docs/PROTOCOL.md`) and switch TLS on in the client's connection
