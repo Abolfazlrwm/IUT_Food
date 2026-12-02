@@ -34,6 +34,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly l
 - `scripts/smoke_test.py --host` aims the suite at a remote deployment,
   so the exact wire an Android client will speak can be verified from a
   PC before the phone connects (`docs/ANDROID.md` gained the step).
+- **Admin-accessible audit trail in the compose stack** — the sample
+  `docker-compose.yml` bind-mounts `./audit` to `/data/audit` in both
+  services, so the server admin reads `./audit/audit.jsonl` (logins,
+  moderation, wallet movements — one JSON object per event) right on
+  the host with any tool instead of a `docker compose exec` detour.
 
 ### Changed
 - `docs/PROTOCOL.md` truth pass against `connectionhandler.cpp`: the

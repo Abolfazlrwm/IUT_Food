@@ -234,6 +234,10 @@ Or build it yourself from these sources:
 docker compose up # builds the image and serves on 1234 with a named volume
 ```
 
+The compose stack also bind-mounts `./audit` into the container (v2.14), so the
+server admin reads the JSONL audit trail right on the host — `./audit/audit.jsonl`,
+with any tool, no `docker compose exec` detour.
+
 The image is a two-stage build (distro Qt 6 toolchain slim runtime with only the
 server and its Qt libraries) and is built *and* smoke-tested inside CI on every push.
 The [`publish-ghcr.yml`](.github/workflows/publish-ghcr.yml) workflow healthchecks
@@ -333,7 +337,10 @@ security-relevant event — logins (successes **and** failures), admin
 moderation, coupon management, wallet movements and placed orders — each
 with the actor, the peer address and the amounts or ids involved
 ([PROTOCOL.md §14](docs/PROTOCOL.md) lists the full record set); the file
-is plain JSON Lines, rotated at 5 MiB with 3 generations kept.
+is plain JSON Lines, rotated at 5 MiB with 3 generations kept.  In the
+docker-compose stack the trail lands on the host in `./audit/audit.jsonl`
+(v2.14 bind mount), so the admin can read or ship it without entering the
+container.
 
 Observability: `--metrics-port <port>` serves the same counters in
 the [Prometheus text format](docs/METRICS.md) — build info, uptime,

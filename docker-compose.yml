@@ -17,6 +17,11 @@
 # inside the same volume - snapshots survive `docker stop`, and every
 # login, moderation and wallet event is on the record.
 #
+# Admin access (v2.14): the audit trail is bind-mounted to ./audit on
+# the host, so the server admin can read or ship ./audit/audit.jsonl
+# (one JSON object per security-relevant event) with any tool - no
+# `docker compose exec` detour into the container.
+#
 # Observability (v2.7): the main service also serves Prometheus metrics
 # on http://localhost:9101/metrics (scrape config in docs/METRICS.md),
 # and both services expose a Docker healthcheck driven by the new
@@ -30,6 +35,7 @@ services:
       - "9101:9101"
     volumes:
       - iut-food-data:/data
+      - ./audit:/data/audit
     command: ["--port", "1234", "--db", "/data/iut_food.db",
               "--log-file", "/data/logs/server.log", "--log-level", "info",
               "--backup-dir", "/data/backups", "--backup-interval", "60",
@@ -54,6 +60,7 @@ services:
       - "1234:1234"
     volumes:
       - iut-food-data:/data
+      - ./audit:/data/audit
       - ./certs:/certs:ro
     command: ["--port", "1234", "--db", "/data/iut_food.db",
               "--tls-cert", "/certs/server.crt", "--tls-key", "/certs/server.key",
