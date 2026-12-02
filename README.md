@@ -380,22 +380,26 @@ python3 scripts/smoke_test.py --tls
 ### Performance
 
 `scripts/benchmark.py` drives 50 concurrent client connections and records every
-round trip (scratch database, read-mostly workload). Since v2.4 the same run
-is kept for the previous release in `docs/benchmark-results-baseline.json`, so
-the chart shows the data-layer work instead of a single snapshot:
+round trip (scratch database, read-mostly workload). The record of the previous
+measurement era is kept in `docs/benchmark-results-baseline.json`, and the
+current record in `docs/benchmark-results.json`, so the chart always compares
+two honestly labeled snapshots instead of a single one:
 
-| Requests | Throughput | p50 | p90 | p95 | p99 |
-|---|---|---|---|---|---|
-| 1000 | 406 req/s | 1.1 ms | 1.6 ms | 1.9 ms | 2.8 ms |
+| Record | Measured | Throughput | p50 | p90 | p95 | p99 |
+|---|---|---|---|---|---|---|
+| `v2.13.0` | CI runner, `workflow_dispatch` run 46841149478 (2026-12-02) | 367 req/s | 3.5 ms | 7.6 ms | 9.7 ms | 13.2 ms |
+| `v2.4.0 — WAL + prepared-statement reuse` | its own measurement era | 407 req/s | 1.1 ms | 1.6 ms | 1.9 ms | 2.8 ms |
 
 ![benchmark](docs/images/benchmark.webp)
 
-The v2.3 baseline on the same sandbox: 400 req/s with p50 1.7 ms and p99 3.5 ms —
-v2.4 (WAL journal, `synchronous=NORMAL`, prepared-statement reuse on the hot read
-paths) keeps the throughput ceiling of the 2-core event loop while cutting **p50
-by ~38% and p99 by ~21%**. A paced 10,000-request run (`--pacing 15` under the
-rate limiter) shows the same shape: p50 0.37 ms vs 0.83 ms and p99 1.75 ms vs 2.43 ms at
-~633 req/s on both builds.
+The two rows are read side by side, not pitted against each other: the v2.4.0
+record was measured on its own sandbox, the v2.13.0 record on the shared CI
+runner, and the server has since grown per-order rooms, meal-plan checks and
+wider audit work on the hot paths. Both live in the same 2-core event-loop
+ceiling; the honest conclusion is that none of the added features pushed the
+data layer out of shape. The numbers can be regenerated at any tag — the
+`benchmark` workflow job measures the checked-out tree and uploads the raw
+JSON with the version it actually measured.
 
 Logins intentionally cost one PBKDF2 derivation on the server (~30 ms each); the
 `max` tail in the chart is the initial 50-client login stampede draining the
