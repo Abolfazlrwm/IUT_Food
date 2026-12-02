@@ -3,7 +3,15 @@
 All notable changes to IUT-Food are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly loosely).
 
-## [Unreleased]
+## [2.14.0] — 2026-12-03
+
+The dish-search release: one wire command answers the campus-wide
+question "who serves X?", the client renders the answer under the
+results it already opens, and the compose stack hands the JSONL audit
+trail to the admin's host.  It also ships the documentation-cycle work
+that waited in [Unreleased] since 2.13.1: the protocol suite grew from
+86 to 91 checks (93 on the TLS leg, 94 with the shutdown probe) and
+`docs/PROTOCOL.md` now claims only what the code enforces.
 
 ### Added
 - **Global dish search** (`search_foods`, v2.14) — the customer's "who
