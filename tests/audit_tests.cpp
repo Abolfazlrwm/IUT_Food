@@ -113,6 +113,50 @@ private slots:
         }
     }
 
+    //! v2.16: recentEvents() walks every rotated generation plus the
+    //! active file and hands back the newest records newest-first -
+    //! exactly what the admin panel's audit tab shows.
+    void recentEventsSpansRotations()
+    {
+        const QString path = m_dir.filePath(QStringLiteral("recent.jsonl"));
+        AuditLog::instance().configure(path, 1024, 3);
+
+        for (int i = 0; i < 12; ++i)
+            AUDIT(QStringLiteral("moderation"), QStringLiteral("actor%1").arg(i),
+                  QJsonObject({{QStringLiteral("target_id"), i}}));
+
+        // 12 lines at ~110 bytes each crossed the 1 KiB cap at least
+        // once, so the newest records live in the active file and the
+        // earlier ones in .1 - and the reader must span both.
+        QVERIFY(QFile::exists(path));
+        QVERIFY(QFile::exists(path + QStringLiteral(".1")));
+
+        const QJsonArray tail = AuditLog::instance().recentEvents(5);
+        QCOMPARE(tail.size(), 5);
+        QCOMPARE(tail.first().toObject().value(QLatin1String("actor")).toString(),
+                 QStringLiteral("actor11"));
+        QCOMPARE(tail.last().toObject().value(QLatin1String("actor")).toString(),
+                 QStringLiteral("actor7"));
+
+        // No cap can lose what is still on disk, but never invent rows.
+        const QJsonArray all = AuditLog::instance().recentEvents(100);
+        QCOMPARE(all.size(), 12);
+        QCOMPARE(all.first().toObject().value(QLatin1String("actor")).toString(),
+                 QStringLiteral("actor11"));
+
+        // Every record carries the stable field set the panel renders.
+        for (const QJsonValue &v : all) {
+            const QJsonObject record = v.toObject();
+            QVERIFY(record.contains(QLatin1String("ts")));
+            QVERIFY(record.contains(QLatin1String("kind")));
+            QVERIFY(record.contains(QLatin1String("actor")));
+        }
+
+        // A disabled trail answers with an empty list, not an error.
+        AuditLog::instance().configure(QString());
+        QVERIFY(AuditLog::instance().recentEvents(10).isEmpty());
+    }
+
     //! Reconfiguring to an empty path disables the trail: nothing is
     //! written and previously configured files are closed cleanly.
     void disabledModeWritesNothing()

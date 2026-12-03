@@ -3,6 +3,8 @@
         <file alias="app-icon.png">icons/app-icon.png</file>
         <file alias="user.webp">icons/user.webp</file>
         <file alias="shopping-cart.webp">icons/shopping-cart.webp</file>
+        <file alias="mic.png">icons/mic.png</file>
+        <file alias="mic-dark.png">icons/mic-dark.png</file>
     </qresource>
     <qresource prefix="/fonts">
         <file alias="Vazirmatn-Regular.ttf">../fonts/Vazirmatn-Regular.ttf</file>

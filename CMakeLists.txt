@@ -40,6 +40,28 @@ endif()
 message(STATUS "Notification chimes (Qt Multimedia): ${IUT_HAVE_MULTIMEDIA}")
 
 # ----------------------------------------------------------------------
+# v2.16: the kitchen voice search transcribes locally with whisper.cpp.
+# The library is fetched pinned to the v1.9.6 release tarball (hash
+# below) and linked statically into the client.  The feature stays a
+# desktop one: the Android cross-build and any configure without Qt
+# Multimedia compile it out, so the APK and the server-only container
+# pipelines are exactly what 2.15 shipped.
+# ----------------------------------------------------------------------
+option(IUT_ENABLE_VOICE_SEARCH "Build the desktop voice-search feature (whisper.cpp)" ON)
+set(IUT_HAVE_VOICE_SEARCH OFF)
+if (IUT_ENABLE_VOICE_SEARCH AND NOT ANDROID AND TARGET Qt${QT_VERSION_MAJOR}::Multimedia)
+    include(FetchContent)
+    set(BUILD_SHARED_LIBS OFF)
+    set(WHISPER_BUILD_IS_DEV OFF)
+    FetchContent_Declare(whispercpp
+        URL https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz
+        URL_HASH SHA256=7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445)
+    FetchContent_MakeAvailable(whispercpp)
+    set(IUT_HAVE_VOICE_SEARCH ON)
+endif()
+message(STATUS "Kitchen voice search (whisper.cpp): ${IUT_HAVE_VOICE_SEARCH}")
+
+# ----------------------------------------------------------------------
 # Shared data layer used by both executables
 # ----------------------------------------------------------------------
 add_library(iutfood_core STATIC
@@ -91,6 +113,12 @@ set(IUT_CLIENT_LIB_SOURCES
     src/client/thememanager.cpp  src/client/thememanager.h
 )
 
+if (IUT_HAVE_VOICE_SEARCH)
+    list(APPEND IUT_CLIENT_LIB_SOURCES
+        src/client/voicesearchengine.cpp src/client/voicesearchengine.h
+        src/client/voicesearchdialog.cpp src/client/voicesearchdialog.h)
+endif()
+
 add_library(iutfood_client STATIC ${IUT_CLIENT_LIB_SOURCES})
 target_include_directories(iutfood_client PUBLIC src/client)
 target_link_libraries(iutfood_client
@@ -103,6 +131,13 @@ target_link_libraries(iutfood_client
 if (IUT_HAVE_MULTIMEDIA)
     target_compile_definitions(iutfood_client PUBLIC IUT_HAVE_MULTIMEDIA)
     target_link_libraries(iutfood_client PUBLIC Qt${QT_VERSION_MAJOR}::Multimedia)
+endif()
+
+if (IUT_HAVE_VOICE_SEARCH)
+    target_compile_definitions(iutfood_client PUBLIC IUT_HAVE_VOICE_SEARCH)
+    # Static whisper + its ggml core land inside the client binary; the
+    # models stay external (first-run download or a user file).
+    target_link_libraries(iutfood_client PUBLIC whisper)
 endif()
 
 # ----------------------------------------------------------------------
@@ -239,6 +274,12 @@ if (Qt${QT_VERSION_MAJOR}Test_FOUND AND NOT ANDROID)
         handshake_tests
         chatroom_tests)
 
+    # v2.16: the voice-search plumbing suite only exists when the
+    # feature itself is on (it links the client library and whisper).
+    if (IUT_HAVE_VOICE_SEARCH)
+        list(APPEND IUT_TEST_SUITES voicesearch_tests)
+    endif()
+
     foreach(suite IN LISTS IUT_TEST_SUITES)
         add_executable(${suite} tests/${suite}.cpp)
         target_link_libraries(${suite} PRIVATE iutfood_core Qt${QT_VERSION_MAJOR}::Test)
@@ -262,6 +303,13 @@ if (Qt${QT_VERSION_MAJOR}Test_FOUND AND NOT ANDROID)
         Qt${QT_VERSION_MAJOR}::Network)
     target_link_libraries(chatroom_tests PRIVATE iutfood_server
         Qt${QT_VERSION_MAJOR}::Network)
+
+    # The v2.16 voice-search suite exercises the client library's engine
+    # (WAV decode, normalization, no-model failure path); whisper and the
+    # Multimedia headers arrive through the client's PUBLIC interface.
+    if (IUT_HAVE_VOICE_SEARCH)
+        target_link_libraries(voicesearch_tests PRIVATE iutfood_client)
+    endif()
 else()
     message(STATUS "Qt Test not found - unit tests will not be built")
 endif()

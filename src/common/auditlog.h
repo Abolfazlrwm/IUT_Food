@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonDocument>
 #include <QMutex>
@@ -74,6 +75,47 @@ public:
     {
         QMutexLocker lock(&m_mutex);
         return m_file.isOpen();
+    }
+
+    //! v2.16: the newest \p limit audit records, newest first.  Reads the
+    //! active file and every rotated generation (name.1 is the most
+    //! recent rotation, name.N the oldest), so a record that just rotated
+    //! away is still visible to the admin panel.  Malformed lines are
+    //! skipped; an empty list means "no trail" (disabled or nothing
+    //! recorded yet).  The read happens under the same mutex as the
+    //! writes, so a concurrent event is either fully there or not.
+    QJsonArray recentEvents(int limit) const
+    {
+        QJsonArray out;
+        if (limit <= 0)
+            return out;
+        QStringList files;
+        {
+            QMutexLocker lock(&m_mutex);
+            if (!m_file.isOpen())
+                return out;
+            const QString base = m_file.fileName();
+            // Oldest generation first so the tail of the walk is the
+            // newest data: name.N ... name.2, name.1, then the live file.
+            for (int gen = m_keepFiles; gen >= 1; --gen)
+                files << base + QStringLiteral(".%1").arg(gen);
+            files << base;
+        }
+        QStringList lines;
+        for (const QString &path : std::as_const(files)) {
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+                continue; // generation not on disk yet
+            QTextStream stream(&file);
+            while (!stream.atEnd())
+                lines << stream.readLine();
+        }
+        for (int i = lines.size() - 1; i >= 0 && out.size() < limit; --i) {
+            const QJsonObject record = QJsonDocument::fromJson(lines[i].toUtf8()).object();
+            if (!record.isEmpty())
+                out.append(record);
+        }
+        return out;
     }
 
 private:

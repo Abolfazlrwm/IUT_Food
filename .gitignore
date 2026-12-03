@@ -78,6 +78,8 @@ package.json
 /scripts/mock_*.py
 /scripts/patch_docx_footers.py
 /scripts/extract_apk_cert.py
+/scripts/sound_probe.cpp
+/scripts/voice_probe.cpp
 /scripts/poll_run_*.py
 /scripts/vercel_deploy.py
 /scripts/verify_image.py
@@ -89,3 +91,6 @@ package.json
 /scripts/checkout.png
 /scripts/dark.png
 /scripts/hero.png
+
+# Local Qt/toolchain install logs
+/aqtinstall.log

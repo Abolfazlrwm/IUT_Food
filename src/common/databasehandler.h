@@ -100,6 +100,11 @@ public:
     //! matches nothing (the wire layer refuses it as `empty_query`).
     QSqlQuery searchFoods(const QString &needle);
 
+    //! v2.16: every dish name plus every approved kitchen's display
+    //! name - the vocabulary bias for the voice-search decoder.  One
+    //! string list, alphabetical, deduplicated by the SQL UNION.
+    QStringList vocabularyNames() const;
+
     // ----- orders ----------------------------------------------------------
     QSqlQuery readAllOrders();
     QSqlQuery getOrdersForRestaurant(int restaurantId);

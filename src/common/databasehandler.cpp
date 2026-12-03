@@ -662,6 +662,22 @@ QSqlQuery DataBaseHandler::searchFoods(const QString &needle)
     return q;
 }
 
+//! v2.16: dish and kitchen display names for the voice-search decoder
+//! bias.  The UNION deduplicates shared names in SQL, so the caller
+//! gets one clean list per query.
+QStringList DataBaseHandler::vocabularyNames() const
+{
+    QStringList names;
+    QSqlQuery q(m_db);
+    if (q.exec(QStringLiteral("SELECT name FROM foods "
+                              "UNION SELECT name FROM users WHERE role = 'restaurant' "
+                              "ORDER BY name"))) {
+        while (q.next())
+            names << q.value(0).toString();
+    }
+    return names;
+}
+
 // ===========================================================================
 // Orders
 // ===========================================================================

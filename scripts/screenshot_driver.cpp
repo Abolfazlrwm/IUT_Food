@@ -31,6 +31,10 @@
 #include "thememanager.h"
 #include "version.h"
 
+#ifdef IUT_HAVE_VOICE_SEARCH
+#include "voicesearchdialog.h"
+#endif
+
 #include <QTabWidget>
 
 namespace {
@@ -65,8 +69,8 @@ int main(int argc, char *argv[])
     g_outDir = (argc > 1) ? QString::fromLocal8Bit(argv[1]) : QStringLiteral(".");
     QDir().mkpath(g_outDir);
 
-    for (const QString &fontFile : { QStringLiteral(":/fonts/Vazirmatn-Regular.ttf"),
-                                     QStringLiteral(":/fonts/Vazirmatn-Bold.ttf") })
+    for (const QString &fontFile : {QStringLiteral(":/fonts/Vazirmatn-Regular.ttf"),
+                                    QStringLiteral(":/fonts/Vazirmatn-Bold.ttf")})
         QFontDatabase::addApplicationFont(fontFile);
     QFont appFont(QStringLiteral("Vazirmatn"), 10);
     appFont.setStyleStrategy(QFont::PreferAntialias);
@@ -139,14 +143,14 @@ int main(int argc, char *argv[])
 
     // ---- light pass (small delay lets the TCP connection settle) ---------
     QTimer::singleShot(900, [&]() {
-        showGrabHide(&launcher,      QStringLiteral("01_launcher"));
-        showGrabHide(&login,         QStringLiteral("02_login"));
-        showGrabHide(&clientArea,    QStringLiteral("03_client"));
+        showGrabHide(&launcher, QStringLiteral("01_launcher"));
+        showGrabHide(&login, QStringLiteral("02_login"));
+        showGrabHide(&clientArea, QStringLiteral("03_client"));
         showGrabHide(&restaurantList, QStringLiteral("04_restaurant_list"));
-        showGrabHide(&menu,          QStringLiteral("05_menu"));
-        showGrabHide(&checkout,      QStringLiteral("06_checkout"));
-        showGrabHide(&profile,       QStringLiteral("07_profile_wallet"));
-        showGrabHide(&tracker,       QStringLiteral("08_tracking"));
+        showGrabHide(&menu, QStringLiteral("05_menu"));
+        showGrabHide(&checkout, QStringLiteral("06_checkout"));
+        showGrabHide(&profile, QStringLiteral("07_profile_wallet"));
+        showGrabHide(&tracker, QStringLiteral("08_tracking"));
         // admin waits for the network pass below
     });
 
@@ -167,12 +171,28 @@ int main(int argc, char *argv[])
         QTimer::singleShot(1200, [&]() {
             showGrabHide(&admin, QStringLiteral("13_admin_server"));
 
-            ThemeManager::apply(QStringLiteral("dark"));
-            showGrabHide(&launcher,   QStringLiteral("10_launcher_dark"));
-            showGrabHide(&clientArea, QStringLiteral("11_client_dark"));
-            showGrabHide(&checkout,   QStringLiteral("12_checkout_dark"));
+            // v2.16: the audit tab loads its records on currentChanged -
+            // give the get_audit_log round-trip its own beat first.
+            if (auto *tabs = admin.findChild<QTabWidget *>())
+                tabs->setCurrentIndex(5); // گزارش رخدادها
+            QTimer::singleShot(1200, [&]() {
+                showGrabHide(&admin, QStringLiteral("15_admin_audit"));
 
-            QApplication::quit();
+                ThemeManager::apply(QStringLiteral("dark"));
+                showGrabHide(&launcher, QStringLiteral("10_launcher_dark"));
+                showGrabHide(&clientArea, QStringLiteral("11_client_dark"));
+                showGrabHide(&checkout, QStringLiteral("12_checkout_dark"));
+
+#ifdef IUT_HAVE_VOICE_SEARCH
+                // v2.16: the voice-search dialog in its two honest states
+                // - the one-time model panel on a fresh machine, the mic
+                // once a model is installed.
+                VoiceSearchDialog voice;
+                showGrabHide(&voice, QStringLiteral("14_voice_search"));
+#endif
+
+                QApplication::quit();
+            });
         });
     });
 

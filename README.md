@@ -74,6 +74,10 @@ closing the client stops the demo and restores your data. Variants:
 |---|---|
 | ![wallet](docs/screenshots/07_profile_wallet.webp) | ![admin](docs/screenshots/09_admin.webp) |
 
+| Voice search (desktop, offline) | Admin audit trail tab |
+|---|---|
+| ![voice search](docs/screenshots/14_voice_search.webp) | ![audit tab](docs/screenshots/15_admin_audit.webp) |
+
 | Admin server-health tab | |
 |---|---|
 | ![server health](docs/screenshots/13_admin_server.webp) | |
@@ -102,6 +106,19 @@ settings-menu switch mutes the chimes (remembered across runs), the WAV
 assets are synthesized by `scripts/make_sounds.py`, and Qt Multimedia stays
 an optional link — the server-only container builds without it.
 
+**Kitchen voice search, all offline.** Since v2.16 the search field carries a
+mic button (desktop builds): speak the dish, and the clip is transcribed
+locally by whisper.cpp (pinned v1.9.6, statically linked) into the exact
+search the keyboard would have run — the audio never leaves the machine. The
+decoder is biased with the menu itself: dish and kitchen names ride along as
+the ASR initial prompt, and a one-letter miss is snapped to the closest menu
+word ("فیتزا" searches as "پیتزا"), while unrelated speech stays raw in the
+field. The one-time ~75 MiB model download happens on first use (or point the
+dialog at a local `.bin` for a fully offline install); larger models improve
+Persian accuracy without a rebuild. The Android build and the server-only
+container compile the feature out — those pipelines ship exactly what 2.15
+shipped.
+
 **Private order rooms.** Since v2.13 every order has exactly one chat room and
 its members are fixed: the buyer and the kitchen. The server refuses outsiders
 with `forbidden`, names the sender itself (a client-supplied `sender` field is
@@ -114,9 +131,12 @@ multi-restaurant deployment, one cafeteria's traffic never reaches another.
 confirm → ship dashboard with the reserved pickup column. Admins manage users
 (block / unblock / delete), approve restaurants, run the coupon manager, read
 four live Qt Charts reports and export any of them plus the order browser to
-CSV (RFC 4180, UTF-8 BOM so Persian survives Excel). A server-health tab reads
-uptime, sessions, connections, TLS usage, served / rate-limited requests and
-auth failures live.
+CSV (RFC 4180, UTF-8 BOM so Persian survives Excel). Since v2.16 the audit
+trail the server writes since v2.5 is a first-class admin tab — newest-first,
+50/200/1000-record limits, CSV export — and the users/orders tables narrow
+instantly as the admin types, with a live n-of-m counter. A server-health tab
+reads uptime, sessions, connections, TLS usage, served / rate-limited requests
+and auth failures live, with an opt-in 5-second auto-refresh.
 
 **Platform.** Real-time push over the TCP wire; offline-first local SQLite;
 dark and light themes switched live; bundled Vazirmatn typeface and a
@@ -234,9 +254,9 @@ Open `IUT-Food.pro` in Qt Creator *Configure Project* build & run. It builds bot
 Pull the image CI already builds, healthchecks and publishes:
 
 ```bash
-docker pull ghcr.io/abolfazlrwm/iut-food-server:v2.15.0 # or :latest
+docker pull ghcr.io/abolfazlrwm/iut-food-server:v2.16.0 # or :latest
 docker run -d -p 1234:1234 -v iut-food-data:/data \
-  ghcr.io/abolfazlrwm/iut-food-server:v2.15.0
+  ghcr.io/abolfazlrwm/iut-food-server:v2.16.0
 ```
 
 Or build it yourself from these sources:

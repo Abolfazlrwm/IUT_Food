@@ -5,12 +5,15 @@
 #include <QJsonArray>
 #include <QMainWindow>
 
+class QTimer;
 class QTableWidget;
 class QPushButton;
 class QTabWidget;
 class QComboBox;
 class QChartView;
+class QCheckBox;
 class QLabel;
+class QLineEdit;
 
 class NetworkManager;
 
@@ -29,6 +32,9 @@ private slots:
     void loadReviews();
     void loadCoupons();
     void loadServerStats();
+    //! v2.16: pulls the newest audit records through the admin-only
+    //! `get_audit_log` command - the trail the server already writes.
+    void loadAuditLog();
     void addCoupon();
     void toggleSelectedCoupon();
     void blockSelectedUser();
@@ -40,6 +46,8 @@ private slots:
     //! v2.7: one-click CSV exports (reports + order browser).
     void exportReportCsv();
     void exportOrdersCsv();
+    //! v2.16: CSV dump of the audit tab, same path as the other exports.
+    void exportAuditCsv();
     void onServerResponse(const QJsonObject &response);
 
 private:
@@ -49,13 +57,18 @@ private:
     void setupCouponsTab();
     void setupReportsTab();
     void setupServerTab();
+    void setupAuditTab();
     void setupConnections();
     int getSelectedUserId() const;
     int getSelectedCouponId() const;
     //! v2.7: saves a headers/rows table next to the dialogs, shared by
-    //! both export buttons; returns false when the user cancels.
+    //! every export button; returns false when the user cancels.
     bool saveCsvFile(const QString &suggestedName, const QStringList &headers,
                      const QList<QStringList> &rows);
+    //! v2.16: hides every row whose any column misses the needle (the
+    //! same forgiving matching the dish list applies: ZWNJ/RLM stripped,
+    //! case-insensitive "contains").  Returns the visible row count.
+    static int applyTableFilter(QTableWidget *table, const QString &needle);
 
     void showOrdersByStatusChart();
     void showRestaurantRevenueChart();
@@ -86,10 +99,22 @@ private:
     QPushButton *btnApprove;
     QPushButton *btnDisapprove;
     QPushButton *btnRefreshUsers;
+    QLineEdit *userFilterEdit; //!< v2.16: instant narrowing of the table
+
+    // v2.16: the audit trail becomes a first-class admin surface.
+    QWidget *auditTab;
+    QTableWidget *tableAudit;
+    QPushButton *btnRefreshAudit;
+    QPushButton *btnExportAudit;
+    QComboBox *comboAuditLimit;
+    QStringList m_auditHeaders;
+    QList<QStringList> m_auditRows;
 
     QTableWidget *tableOrders;
     QPushButton *btnRefreshOrders;
     QPushButton *btnExportOrders; //!< v2.7: CSV dump of the order browser
+    QLineEdit *orderFilterEdit;   //!< v2.16: instant narrowing of the table
+    QLabel *orderFilterCount;     //!< v2.16: "n of m orders" live label
 
     QTableWidget *tableCoupons;
     QPushButton *btnAddCoupon;
@@ -111,6 +136,8 @@ private:
     QLabel *statRequestsRejected;
     QLabel *statAuthFailures;
     QPushButton *btnRefreshStats;
+    QCheckBox *autoRefreshCheck; //!< v2.16: optional 5s health auto-refresh
+    QTimer *autoRefreshTimer;
 
     QLabel *m_connectionLabel = nullptr;
     NetworkManager *m_network = nullptr;

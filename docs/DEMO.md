@@ -47,7 +47,25 @@ client window stops the demo and restores your database.
 7. **Admin** — sign in as `admin / admin123`: approve the pending
    restaurant, browse the live reports, and try the **CSV export**
    buttons (RFC 4180 + UTF-8 BOM, so Persian headers survive Excel).
-8. **Dark mode** — the theme switch lives in the toolbar/menu bar of
+   The **گزارش رخدادها** tab shows the audit trail the server writes
+   since v2.5 (logins, moderation, wallet, coupons) newest-first — the
+   same records the `--audit-file` JSONL holds on disk — and the users
+   and orders tables narrow live as you type, with a n-of-m counter.
+   On the health tab the optional 5-second auto-refresh keeps the
+   counters moving during the demo.
+8. **Voice search** (desktop builds) — the customer's search field and
+   the results window carry a mic button. The first press opens the
+   one-time model panel (~75 MiB whisper model, downloaded once, kept
+   under the app data directory — or pick a local `.bin` for a fully
+   offline install). After that: press the mic, say the dish — for
+   example «پیتزا پپرونی» — press again, and the transcript lands in
+   the search field and runs the same query a typed search would. The
+   transcription is entirely local (whisper.cpp, nothing leaves the
+   machine), biased with this deployment's menu, and a one-letter miss
+   snaps to the closest dish word, so «فیتزا» still finds the pizzas.
+   The Android build ships without the feature; the desktop builds are
+   the voice-search surface.
+9. **Dark mode** — the theme switch lives in the toolbar/menu bar of
    every window and persists across restarts.
 
 ## Variants
@@ -69,7 +87,7 @@ With `--metrics` the server answers Prometheus scrapes on port 9101:
 $ curl -s 127.0.0.1:9101/metrics | head -4
 # HELP iutfood_build_info Build metadata
 # TYPE iutfood_build_info gauge
-iutfood_build_info{version="2.13.0",qt="6.8.3"} 1
+iutfood_build_info{version="2.16.0",qt="6.8.3"} 1
 ```
 
 Scrape config and the full metric reference: [METRICS.md](METRICS.md).

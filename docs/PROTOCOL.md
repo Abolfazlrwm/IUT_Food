@@ -99,7 +99,7 @@ session; ownership checks read the database.
 | customer (self) | `place_order`, `submit_review`, `update_profile` | the ids in the request must match the session's `user_id` |
 | restaurant (own) | `add_menu_item`, `update_menu_item`, `delete_menu_item`, `get_orders_for_restaurant`, `set_meal_plan` | `restaurant_id` must equal the session's `user_id`; menu edits verify the item belongs to the caller |
 | restaurant + customer | `update_order_status` | only for orders they own (each may steer its own order to any valid status; admins may steer any order) |
-| admin only | `get_users`, `block_user`, `unblock_user`, `delete_user`, `approve_restaurant`, `disapprove_restaurant`, `get_orders`, `get_reviews`, `get_coupons`, `create_coupon`, `toggle_coupon`, `get_server_stats` | session role must be `admin` |
+| admin only | `get_users`, `block_user`, `unblock_user`, `delete_user`, `approve_restaurant`, `disapprove_restaurant`, `get_orders`, `get_reviews`, `get_coupons`, `create_coupon`, `toggle_coupon`, `get_server_stats`, `get_audit_log` | session role must be `admin` |
 
 Failures answer `unauthorized` (no/invalid/expired token) or
 `forbidden` (valid token, insufficient role or ownership):
@@ -123,6 +123,26 @@ Operational counters, useful with the benchmark harness:
    "connections_accepted": 11, "requests_served": 214,
    "requests_rejected": 0, "auth_failures": 2}
 ```
+
+### `get_audit_log` (admin, v2.16)
+Reads back the JSONL audit trail the server writes since v2.5 (logins,
+moderation, wallet movements, coupon actions) — the panel tab over the
+same file an operator could `docker compose exec` for. Records come
+back **newest first**, spanning every rotated generation plus the
+active file; a disabled or empty trail answers an empty list, never an
+error. Optional `limit` (1–1000, default 200):
+```json
+→ {"command": "get_audit_log", "token": "…", "limit": 50}
+
+← {"type": "response", "command": "get_audit_log", "success": true,
+   "data": [
+     {"ts": "2026-12-03 08:18:08.957", "kind": "login_ok",
+      "actor": "admin", "extra": {"ip": "::ffff:127.0.0.1"}}
+   ]}
+```
+Reading the trail is not itself audited (the trail records actions,
+not views); the same records also stay on disk next to the server via
+`--audit-file`, in exactly the same order.
 
 ## 2. Restaurants & menu
 

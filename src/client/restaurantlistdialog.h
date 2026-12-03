@@ -51,6 +51,8 @@ private:
     //! Same forgiving narrowing as the restaurant list and the menu
     //! dialog: strip the ZWNJ/RLM marks, ignore case, "contains".
     void applyDishFilter();
+    //! v2.16: a voice transcript re-enters the typed-query pipeline.
+    void rerunSearchWith(const QString &query);
 
     Ui::RestaurantListDialog *ui;
     DataBaseHandler *m_dbHandler;

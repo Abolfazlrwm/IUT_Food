@@ -358,6 +358,21 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
                                {QStringLiteral("target_id"), userId},
                                {QStringLiteral("ip"), peerAddress()}}));
         sendJson(response);
+    } else if (command == QLatin1String("get_audit_log")) {
+        // v2.16: the audit trail is written for exactly one reader - the
+        // admin.  Instead of forcing `docker compose exec` or SSH around,
+        // the panel pulls the newest records over the same authenticated
+        // channel as every other admin command.  Optional "limit" caps
+        // the reply (default 200, hard cap 1000).
+        if (!isAdmin) {
+            forbid(response, "Admin role required.");
+            return;
+        }
+        int limit = request.value(QLatin1String("limit")).toInt(200);
+        limit = qBound(1, limit, 1000);
+        response[QLatin1String("data")] = AuditLog::instance().recentEvents(limit);
+        response[QLatin1String("success")] = true;
+        sendJson(response);
     } else if (command == QLatin1String("get_orders")) {
         if (!isAdmin) {
             forbid(response, "Admin role required.");

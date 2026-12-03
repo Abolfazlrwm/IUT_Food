@@ -7,8 +7,16 @@
 #include "networkmanager.h"
 #include "restaurantdelegate.h"
 #include "restaurantmodel.h"
+#include "thememanager.h"
 
+#ifdef IUT_HAVE_VOICE_SEARCH
+#include "voicesearchdialog.h"
+#include "voicesearchengine.h"
+#endif
+
+#include <QAction>
 #include <QCheckBox>
+#include <QIcon>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -44,9 +52,35 @@ RestaurantListDialog::RestaurantListDialog(const QString &name, const QString &t
     // round-trip.  Works on top of the launcher's name/type/location
     // filters and the favorites toggle, not instead of them.
     m_searchEdit = new QLineEdit(this);
+#ifdef IUT_HAVE_VOICE_SEARCH
+    m_searchEdit->setPlaceholderText(QStringLiteral("جستجو در همین فهرست… یا نام غذا را بگویید"));
+#else
     m_searchEdit->setPlaceholderText(QStringLiteral("جستجو در همین فهرست…"));
+#endif
     m_searchEdit->setClearButtonEnabled(true);
     qobject_cast<QVBoxLayout *>(layout())->insertWidget(0, m_searchEdit);
+
+#ifdef IUT_HAVE_VOICE_SEARCH
+    // v2.16: the kitchen's voice entry point inside the results window.
+    // The decoder is biased with this machine's dish/kitchen names, and
+    // an accepted transcript re-enters the exact same search pipeline a
+    // typed query would take - local filters, then the wire.
+    QAction *micAction = m_searchEdit->addAction(QIcon(ThemeManager::isDark()
+                                                           ? QStringLiteral(":/icons/mic-dark.png")
+                                                           : QStringLiteral(":/icons/mic.png")),
+                                                 QLineEdit::TrailingPosition);
+    micAction->setToolTip(QStringLiteral(
+        "جست‌وجوی صوتی آشپزخانه: نام غذا را بگویید"));
+    micAction->setVisible(VoiceSearchEngine::instance().modelInstalled());
+    VoiceSearchEngine::instance().setVocabulary(m_dbHandler->vocabularyNames());
+    connect(micAction, &QAction::triggered, this, [this, micAction]() {
+        VoiceSearchDialog dialog(this);
+        dialog.exec();
+        micAction->setVisible(VoiceSearchEngine::instance().modelInstalled());
+        if (dialog.result() == QDialog::Accepted && !dialog.transcribedText().isEmpty())
+            rerunSearchWith(dialog.transcribedText());
+    });
+#endif
 
     m_model = new RestaurantModel(this);
     ui->restaurantListView->setModel(m_model);
@@ -253,4 +287,33 @@ void RestaurantListDialog::onRestaurantItemClicked(const QModelIndex &index)
     connect(&menuDialog, &MenuDialog::itemAddedToCart, this,
             &RestaurantListDialog::itemAddedToCart);
     menuDialog.exec();
+}
+
+//! v2.16: a voice transcript (or any programmatic query) re-enters the
+//! same pipeline a typed launcher query takes: the local caches refresh
+//! with the new needle, and the wire answer replaces the dish section
+//! once it arrives.
+void RestaurantListDialog::rerunSearchWith(const QString &query)
+{
+    m_nameFilter = query.trimmed();
+    if (m_searchEdit)
+        m_searchEdit->setText(m_nameFilter); // textChanged re-filters both views
+    populateModelFromDb();
+    populateFoodListFromDb();
+
+    if (!NetworkManager::instance().isConnected())
+        return;
+    QJsonObject request;
+    request[QLatin1String("command")] = QLatin1String("get_restaurants");
+    request[QLatin1String("name")] = m_nameFilter;
+    request[QLatin1String("type")] = m_typeFilter;
+    request[QLatin1String("location")] = m_locationFilter;
+    NetworkManager::instance().sendJson(request);
+
+    if (!m_nameFilter.isEmpty()) {
+        QJsonObject search;
+        search[QLatin1String("command")] = QLatin1String("search_foods");
+        search[QLatin1String("query")] = m_nameFilter;
+        NetworkManager::instance().sendJson(search);
+    }
 }

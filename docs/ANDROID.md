@@ -12,6 +12,7 @@ API 26 or newer) without Play Store involvement.
 |---|---|
 | **Shipped** | the customer/restaurant/admin **GUI client** (`iut-food-client`) |
 | **Not shipped** | the TCP server — it is a desktop/console app and keeps running on a PC, a laptop or a Docker host |
+| **Not shipped** | the v2.16 **kitchen voice search** — the desktop builds transcribe locally with whisper.cpp; the Android cross-build compiles the feature out for now (no native STT engine wired into the NDK pipeline yet), so the phone's search field has no mic button. The dish search itself works as before. |
 | **Data location** | the client's SQLite database lives in the app's private storage (`QStandardPaths::AppDataLocation`), not next to the binary |
 
 ## Install
@@ -36,7 +37,7 @@ The phone needs to reach a running `iut-food-server`:
 1. Start the server on your machine (PC on the same Wi-Fi/LAN):
    ```bash
    docker run -d -p 1234:1234 -v iut-food-data:/data \
-     ghcr.io/abolfazlrwm/iut-food-server:v2.15.0
+     ghcr.io/abolfazlrwm/iut-food-server:v2.16.0
    # or the desktop binary you built yourself:
    ./iut-food-server --port 1234
    ```

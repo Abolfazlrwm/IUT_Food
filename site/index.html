@@ -182,6 +182,15 @@
       of waiting for someone to reopen the tab. Customers hear status changes
       and chat replies too &mdash; one settings switch mutes everything, and
       the server never rings for your own actions.</dd>
+  <dt>Kitchen voice search, all offline</dt>
+  <dd>Speak the dish: a mic button on the search field transcribes locally
+      with whisper.cpp (pinned v1.9.6, statically linked) and runs the same
+      search a typed query runs &mdash; audio never leaves the machine. The
+      decoder is biased with the menu itself, and a one-letter miss snaps to
+      the closest dish word ("فیتزا" searches as "پیتزا"). One ~75 MiB model
+      download on first use, or a local <code>.bin</code> for a fully offline
+      install. Desktop builds; the Android APK and the server container ship
+      without it.</dd>
   <dt>Private order rooms</dt>
   <dd>Every order has one chat room with exactly two members: the buyer and the
       kitchen. The server stamps the sender's name itself and refuses everyone
@@ -235,8 +244,8 @@ scripts/run_demo.sh    # builds if needed, seeds a fresh demo DB, starts server 
   each checksummed and carrying the same brand icon. The same sources also
   build the Docker image:
 </p>
-<pre><code>docker pull ghcr.io/abolfazlrwm/iut-food-server:v2.15.0
-docker run -d -p 1234:1234 -v iut-food-data:/data ghcr.io/abolfazlrwm/iut-food-server:v2.15.0
+<pre><code>docker pull ghcr.io/abolfazlrwm/iut-food-server:v2.16.0
+docker run -d -p 1234:1234 -v iut-food-data:/data ghcr.io/abolfazlrwm/iut-food-server:v2.16.0
 
 # or build it yourself from the sources:
 docker compose up    # serves on 1234, HEALTHCHECK reports healthy</code></pre>

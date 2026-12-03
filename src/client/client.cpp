@@ -17,6 +17,11 @@
 #include "thememanager.h"
 #include "version.h"
 
+#ifdef IUT_HAVE_VOICE_SEARCH
+#include "voicesearchdialog.h"
+#include "voicesearchengine.h"
+#endif
+
 #include <QAction>
 #include <QDebug>
 #include <QEvent>
@@ -118,7 +123,37 @@ void Client::setupActions()
         "نمایش رستوران‌ها با فیلترهای انتخاب‌شده (Enter)"));
     ui->searchLineEdit->setToolTip(QStringLiteral(
         "جست‌وجو در نام رستوران‌ها و غذاها — Ctrl+F می‌آورد اینجا"));
+#ifdef IUT_HAVE_VOICE_SEARCH
+    ui->searchLineEdit->setPlaceholderText(
+        QStringLiteral("نام غذا یا رستوران را بنویسید یا با میکروفون بگویید…"));
+#else
+    ui->searchLineEdit->setPlaceholderText(QStringLiteral("نام غذا یا رستوران را بنویسید…"));
+#endif
     ui->searchLineEdit->setClearButtonEnabled(true);
+
+#ifdef IUT_HAVE_VOICE_SEARCH
+    // v2.16: the mic rides on the search field - speak the dish, and
+    // the exact same launcher query the keyboard would have run fires.
+    // The icon follows the active theme; the action disappears when no
+    // whisper model is installed yet (it reappears right after the
+    // dialog's first-run download).
+    QAction *micAction = ui->searchLineEdit->addAction(
+        QIcon(ThemeManager::isDark() ? QStringLiteral(":/icons/mic-dark.png")
+                                     : QStringLiteral(":/icons/mic.png")),
+        QLineEdit::TrailingPosition);
+    micAction->setToolTip(QStringLiteral(
+        "جست‌وجوی صوتی: نام غذا را بگویید (مدل، آفلاین روی همین دستگاه)"));
+    micAction->setVisible(VoiceSearchEngine::instance().modelInstalled());
+    connect(micAction, &QAction::triggered, this, [this, micAction]() {
+        VoiceSearchDialog dialog(this);
+        dialog.exec();
+        micAction->setVisible(VoiceSearchEngine::instance().modelInstalled());
+        if (dialog.result() == QDialog::Accepted && !dialog.transcribedText().isEmpty()) {
+            ui->searchLineEdit->setText(dialog.transcribedText());
+            on_showRestaurantsButton_clicked();
+        }
+    });
+#endif
     ui->typeFilterCombo->setToolTip(QStringLiteral("فیلتر نوع غذا"));
     ui->locationFilterCombo->setToolTip(
         QStringLiteral("فیلتر منطقه‌ی دانشگاه"));

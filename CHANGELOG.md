@@ -3,6 +3,63 @@
 All notable changes to IUT-Food are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly loosely).
 
+## [2.16.0] — 2026-12-03
+
+The voice-and-audit release: the kitchen can now speak its search, and
+the admin finally gets a window into the audit trail the server has
+been writing since v2.5.  No wire command is removed and nothing about
+the existing messages changes - `get_audit_log` is additive, and the
+voice pipeline is entirely client-local (a transcript enters the same
+`search_foods` path a typed query takes).
+
+### Added
+- **Kitchen voice search** (v2.16, desktop builds) — a mic button on the
+  customer's search field and inside the results window records a short
+  clip, transcribes it **locally** with whisper.cpp v1.9.6 (pinned
+  release tarball, verified SHA-256, linked statically), and drops the
+  transcript into the exact search pipeline a typed query runs.  Nothing
+  leaves the machine: the audio never touches the network, and the one
+  download is the ~75 MiB ggml model (Hugging Face, first use only - or
+  point the dialog at any local `.bin`).  Recognition is biased toward
+  the menu: dish and kitchen names ride along as whisper's
+  `initial_prompt`, and the transcript is then snapped to the closest
+  menu word when the small model misses by a letter ("فیتزا" searches as
+  "پیتزا") - unrelated speech stays raw, so the field never lies about
+  what it heard.  The engine runs on a worker thread, keeps the model
+  warm between searches, resamples any WAV rate, and reads 16-bit WAVs
+  chunk-by-chunk (TTS services prepend LIST/fact chunks freely).
+  The feature is compiled out of the Android cross-build and the
+  server-only container (`IUT_ENABLE_VOICE_SEARCH`), whose pipelines are
+  exactly what 2.15 shipped; the suite's plumbing (WAV decode, query
+  normalization, vocabulary snapping, no-model failure path) is unit
+  tested without any model download in CI.
+- **Audit tab in the admin panel** (v2.16) — the JSONL trail the server
+  already writes for logins, moderation, wallet movements and coupon
+  actions is now readable from the panel over a new admin-only
+  `get_audit_log` command (default 200 records, hard cap 1000).  The
+  tab loads on open, offers 50/200/1000-record limits, and exports the
+  exact table to CSV like every other admin table.  Server-side,
+  `AuditLog::recentEvents()` walks the rotated generations plus the
+  active file newest-first under the same mutex as the writes, so a
+  record that just rotated away is still visible.  A disabled or empty
+  trail answers an empty list, never an error.
+- **Table search in the admin panel** (v2.16) — instant client-side
+  narrowing of the users and orders tables (any column, case- and
+  ZWNJ-insensitive, same rule the dish list applies), with a live
+  "n of m orders" counter; a refresh no longer resets a filter the
+  admin is mid-way through typing.
+- **Health auto-refresh** (v2.16) — an opt-in 5-second heartbeat on the
+  server-health tab for demos and busy evenings; off by default, the
+  panel never hammers the server uninvited.
+
+### Changed
+- whisper.cpp is fetched pinned (`v1.9.6`,
+  `7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445`)
+  and built statically into the desktop client; `WHISPER_BUILD_IS_DEV`
+  is off so the library reports its release version.
+- The screenshot driver and documentation gallery gain the audit tab
+  and the voice-search dialog windows.
+
 ## [2.15.0] — 2026-12-03
 
 The audible-push release: the client finally reacts to the wire's

@@ -10,11 +10,14 @@
 #include <QBarSet>
 #include <QChart>
 #include <QChartView>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QHeaderView>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -27,6 +30,7 @@
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QTimer>
 #include <QValueAxis>
 #include <QVBoxLayout>
 
@@ -94,18 +98,24 @@ void AdminPanel::setupUI()
     setupCouponsTab();
     setupReportsTab();
     setupServerTab();
+    setupAuditTab();
 
     tabWidget->addTab(userTab, QStringLiteral("مدیریت کاربران"));
     tabWidget->addTab(ordersTab, QStringLiteral("سفارش‌ها"));
     tabWidget->addTab(couponsTab, QStringLiteral("کدهای تخفیف"));
     tabWidget->addTab(reportsTab, QStringLiteral("گزارش‌ها"));
     tabWidget->addTab(serverTab, QStringLiteral("سلامت سرور"));
+    tabWidget->addTab(auditTab, QStringLiteral("گزارش رخدادها"));
 
     // v2.6: opening the health tab refreshes the counters instead of
     // showing stale numbers from whenever the panel was constructed.
+    // v2.16: the audit tab follows the same rule - records land in the
+    // trail continuously, so the view must refresh on every visit.
     connect(tabWidget, &QTabWidget::currentChanged, this, [this](int index) {
         if (tabWidget->widget(index) == serverTab)
             loadServerStats();
+        else if (tabWidget->widget(index) == auditTab)
+            loadAuditLog();
     });
 
     setCentralWidget(central);
@@ -121,6 +131,14 @@ void AdminPanel::setupUserTab()
 {
     userTab = new QWidget();
     auto *layout = new QVBoxLayout(userTab);
+
+    // v2.16: instant narrowing of the user table - no round-trip, the
+    // same client-side pattern the customer's dish list uses.
+    userFilterEdit = new QLineEdit(userTab);
+    userFilterEdit->setPlaceholderText(QStringLiteral("جست‌وجو در کاربران…"));
+    userFilterEdit->setClearButtonEnabled(true);
+    layout->addWidget(userFilterEdit);
+
     tableUsers = new QTableWidget();
     tableUsers->setSelectionBehavior(QAbstractItemView::SelectRows);
     tableUsers->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -148,6 +166,19 @@ void AdminPanel::setupOrdersTab()
 {
     ordersTab = new QWidget();
     auto *layout = new QVBoxLayout(ordersTab);
+
+    // v2.16: the same instant narrowing for the order browser, with a
+    // live "n of m" counter so filtering is never a silent surprise.
+    auto *filterRow = new QHBoxLayout();
+    orderFilterEdit = new QLineEdit(ordersTab);
+    orderFilterEdit->setPlaceholderText(
+        QStringLiteral("جست‌وجو در سفارش‌ها…"));
+    orderFilterEdit->setClearButtonEnabled(true);
+    orderFilterCount = new QLabel(ordersTab);
+    filterRow->addWidget(orderFilterEdit, 1);
+    filterRow->addWidget(orderFilterCount);
+    layout->addLayout(filterRow);
+
     tableOrders = new QTableWidget();
     tableOrders->setSelectionBehavior(QAbstractItemView::SelectRows);
     tableOrders->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -219,13 +250,23 @@ void AdminPanel::setupConnections()
     connect(btnDelete, &QPushButton::clicked, this, &AdminPanel::deleteSelectedUser);
     connect(btnApprove, &QPushButton::clicked, this, &AdminPanel::approveSelectedRestaurant);
     connect(btnDisapprove, &QPushButton::clicked, this, &AdminPanel::disapproveSelectedRestaurant);
+    connect(userFilterEdit, &QLineEdit::textChanged, this,
+            [this](const QString &text) { applyTableFilter(tableUsers, text); });
     connect(btnRefreshOrders, &QPushButton::clicked, this, &AdminPanel::loadOrders);
+    connect(orderFilterEdit, &QLineEdit::textChanged, this, [this](const QString &text) {
+        const int visible = applyTableFilter(tableOrders, text);
+        orderFilterCount->setText(
+            QStringLiteral("%1 از %2 سفارش").arg(visible).arg(tableOrders->rowCount()));
+    });
     connect(btnExportOrders, &QPushButton::clicked, this, &AdminPanel::exportOrdersCsv);
     connect(btnRefreshCoupons, &QPushButton::clicked, this, &AdminPanel::loadCoupons);
     connect(btnAddCoupon, &QPushButton::clicked, this, &AdminPanel::addCoupon);
     connect(btnToggleCoupon, &QPushButton::clicked, this, &AdminPanel::toggleSelectedCoupon);
     connect(btnGenerateChart, &QPushButton::clicked, this, &AdminPanel::generateChart);
     connect(btnExportCsv, &QPushButton::clicked, this, &AdminPanel::exportReportCsv);
+    connect(btnRefreshAudit, &QPushButton::clicked, this, &AdminPanel::loadAuditLog);
+    connect(comboAuditLimit, &QComboBox::currentIndexChanged, this, [this]() { loadAuditLog(); });
+    connect(btnExportAudit, &QPushButton::clicked, this, &AdminPanel::exportAuditCsv);
 }
 
 int AdminPanel::getSelectedUserId() const
@@ -269,6 +310,18 @@ void AdminPanel::loadServerStats()
 {
     m_network->sendJson(
         QJsonObject{{QStringLiteral("command"), QStringLiteral("get_server_stats")}});
+}
+
+//! v2.16: asks the server for the newest audit records.  The limit
+//! follows the combo box (50/200/1000 - sent as plain digits on the
+//! wire, whatever the localized label shows).
+void AdminPanel::loadAuditLog()
+{
+    static const int limits[] = {50, 200, 1000};
+    const int index = comboAuditLimit ? comboAuditLimit->currentIndex() : 1;
+    const int limit = limits[qBound(0, index, 2)];
+    m_network->sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("get_audit_log")},
+                                    {QStringLiteral("limit"), limit}});
 }
 
 //! Builds the "سلامت سرور" tab: a read-only scoreboard of the live
@@ -324,6 +377,87 @@ void AdminPanel::setupServerTab()
     btnRefreshStats = new QPushButton(QStringLiteral("به‌روزرسانی"), serverTab);
     connect(btnRefreshStats, &QPushButton::clicked, this, &AdminPanel::loadServerStats);
     layout->addWidget(btnRefreshStats, 0, Qt::AlignCenter);
+
+    // v2.16: an optional 5-second heartbeat for the counters - off by
+    // default (the panel must not hammer the server uninvited), one
+    // tick mark away for a demo or a busy evening.
+    autoRefreshCheck = new QCheckBox(
+        QStringLiteral("به‌روزرسانی خودکار (۵ ثانیه)"), serverTab);
+    layout->addWidget(autoRefreshCheck, 0, Qt::AlignCenter);
+    autoRefreshTimer = new QTimer(this);
+    autoRefreshTimer->setInterval(5 * 1000);
+    connect(autoRefreshCheck, &QCheckBox::toggled, autoRefreshTimer, [this](bool on) {
+        if (on)
+            autoRefreshTimer->start();
+        else
+            autoRefreshTimer->stop();
+    });
+    connect(autoRefreshTimer, &QTimer::timeout, this, &AdminPanel::loadServerStats);
+}
+
+//! v2.16: the audit tab.  One row per security-relevant event the
+//! server already records (logins, moderation, wallet, coupons) -
+//! newest first, with a limit selector and the CSV hand-off every
+//! other table in this panel already has.
+void AdminPanel::setupAuditTab()
+{
+    auditTab = new QWidget(this);
+    auto *layout = new QVBoxLayout(auditTab);
+
+    auto *hint = new QLabel(
+        QStringLiteral(
+            "هر رخداد مهم سرور - ورودها، مسدودسازی‌ها، کیف پول - "
+            "تازه‌ترین در ابتدا. همان فایلی که با --audit-file روی دیسک می‌نشیند."),
+        auditTab);
+    hint->setAlignment(Qt::AlignCenter);
+    layout->addWidget(hint);
+
+    auto *controls = new QHBoxLayout();
+    comboAuditLimit = new QComboBox(auditTab);
+    comboAuditLimit->addItems({QStringLiteral("۵۰ رخداد آخر"), QStringLiteral("۲۰۰ رخداد آخر"),
+                               QStringLiteral("۱۰۰۰ رخداد آخر")});
+    comboAuditLimit->setCurrentIndex(1);
+    btnRefreshAudit = new QPushButton(QStringLiteral("به‌روزرسانی"), auditTab);
+    btnExportAudit = new QPushButton(QStringLiteral("خروجی CSV"), auditTab);
+    controls->addWidget(comboAuditLimit);
+    controls->addWidget(btnRefreshAudit);
+    controls->addWidget(btnExportAudit);
+    controls->addStretch();
+    layout->addLayout(controls);
+
+    tableAudit = new QTableWidget(auditTab);
+    tableAudit->setSelectionBehavior(QAbstractItemView::SelectRows);
+    tableAudit->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    layout->addWidget(tableAudit);
+}
+
+int AdminPanel::applyTableFilter(QTableWidget *table, const QString &needle)
+{
+    if (!table)
+        return 0;
+    // Same forgiving matching as the dish list: strip the ZWNJ and the
+    // RTL mark, ignore case, "contains" over any column.
+    QString clean = needle.trimmed();
+    clean.remove(QChar(0x200C)); // ZWNJ
+    clean.remove(QChar(0x200F)); // RLM
+    const bool showAll = clean.isEmpty();
+    int visible = 0;
+    for (int row = 0; row < table->rowCount(); ++row) {
+        bool match = showAll;
+        if (!showAll) {
+            for (int col = 0; col < table->columnCount(); ++col) {
+                const QTableWidgetItem *item = table->item(row, col);
+                if (item && item->text().contains(clean, Qt::CaseInsensitive)) {
+                    match = true;
+                    break;
+                }
+            }
+        }
+        table->setRowHidden(row, !match);
+        if (match)
+            ++visible;
+    }
+    return visible;
 }
 
 //! Small wizard-style input chain: code, kind, value, minimum order and
@@ -497,6 +631,9 @@ void AdminPanel::onServerResponse(const QJsonObject &response)
                                                          : QStringLiteral("خیر")));
         }
         tableUsers->resizeColumnsToContents();
+        // v2.16: a refresh must not reset a filter the admin is mid-way
+        // through typing.
+        applyTableFilter(tableUsers, userFilterEdit->text());
     }
 
     else if (command == QLatin1String("get_orders")) {
@@ -544,6 +681,10 @@ void AdminPanel::onServerResponse(const QJsonObject &response)
                 i, 5, new QTableWidgetItem(o.value(QLatin1String("created_at")).toString()));
         }
         tableOrders->resizeColumnsToContents();
+        // v2.16: re-apply the live filter and refresh the counter.
+        const int visible = applyTableFilter(tableOrders, orderFilterEdit->text());
+        orderFilterCount->setText(
+            QStringLiteral("%1 از %2 سفارش").arg(visible).arg(tableOrders->rowCount()));
     }
 
     else if (command == QLatin1String("get_reviews")) {
@@ -646,6 +787,37 @@ void AdminPanel::onServerResponse(const QJsonObject &response)
         loadUsers();
     }
 
+    else if (command == QLatin1String("get_audit_log")) {
+        // v2.16: fill the audit table - newest record first, exactly as
+        // the server (and AuditLog::recentEvents) delivers them.
+        const QJsonArray events = response.value(QLatin1String("data")).toArray();
+        m_auditHeaders = {QStringLiteral("زمان"), QStringLiteral("نوع رخداد"),
+                          QStringLiteral("کاربر"), QStringLiteral("جزئیات")};
+        m_auditRows.clear();
+
+        tableAudit->clearContents();
+        tableAudit->setRowCount(0);
+        tableAudit->setColumnCount(4);
+        tableAudit->setHorizontalHeaderLabels(m_auditHeaders);
+
+        for (int i = 0; i < events.size(); ++i) {
+            const QJsonObject e = events[i].toObject();
+            const QString extra =
+                QString::fromUtf8(QJsonDocument(e.value(QLatin1String("extra")).toObject())
+                                      .toJson(QJsonDocument::Compact));
+            const QStringList row = {e.value(QLatin1String("ts")).toString(),
+                                     e.value(QLatin1String("kind")).toString(),
+                                     e.value(QLatin1String("actor")).toString(), extra};
+            m_auditRows << row;
+            tableAudit->insertRow(i);
+            for (int c = 0; c < row.size(); ++c)
+                tableAudit->setItem(i, c, new QTableWidgetItem(row[c]));
+        }
+        tableAudit->resizeColumnsToContents();
+        statusBar()->showMessage(
+            QStringLiteral("%1 رخداد از گزارش رخدادها بارگذاری شد.").arg(events.size()), 6000);
+    }
+
     else if (command == QLatin1String("get_server_stats")) {
         // v2.6: fill the health tab.  The counters are 64-bit JSON
         // numbers on the wire - read them through double so the code
@@ -674,6 +846,21 @@ void AdminPanel::onServerResponse(const QJsonObject &response)
 }
 
 // ============================== charts ================================
+
+//! v2.16: the audit tab's CSV hand-off - the exact table on screen, so
+//! a security review can diff the trail in a spreadsheet.
+void AdminPanel::exportAuditCsv()
+{
+    if (m_auditRows.isEmpty()) {
+        loadAuditLog();
+        if (m_auditRows.isEmpty()) {
+            QMessageBox::information(this, QStringLiteral("خروجی CSV"),
+                                     QStringLiteral("رخدادی برای خروجی گرفتن ثبت نشده است."));
+            return;
+        }
+    }
+    saveCsvFile(QStringLiteral("رخدادها"), m_auditHeaders, m_auditRows);
+}
 
 void AdminPanel::generateChart()
 {
