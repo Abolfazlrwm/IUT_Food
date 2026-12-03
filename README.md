@@ -91,6 +91,17 @@ restaurant's weekly meal plan — the campus suites' signature idea: a dish the
 kitchen does not serve that weekday is refused with the day's Persian name, and
 the plan itself is published and read inside the app.
 
+**Push notifications that make a sound.** Since v2.15 the client stops being
+silent about the events it already receives: the kitchen's dashboard — which
+used to drop the server's validated `new_order_notification` push on the
+floor — refreshes itself, names the buyer on the status bar and rings a
+rising three-note chime, while the customer's status updates and chat replies
+ring a softer two-note figure. The server never echoes a session's own action
+back, so a chime always means somebody else did something you care about. A
+settings-menu switch mutes the chimes (remembered across runs), the WAV
+assets are synthesized by `scripts/make_sounds.py`, and Qt Multimedia stays
+an optional link — the server-only container builds without it.
+
 **Private order rooms.** Since v2.13 every order has exactly one chat room and
 its members are fixed: the buyer and the kitchen. The server refuses outsiders
 with `forbidden`, names the sender itself (a client-supplied `sender` field is
@@ -223,9 +234,9 @@ Open `IUT-Food.pro` in Qt Creator *Configure Project* build & run. It builds bot
 Pull the image CI already builds, healthchecks and publishes:
 
 ```bash
-docker pull ghcr.io/abolfazlrwm/iut-food-server:v2.14.0 # or :latest
+docker pull ghcr.io/abolfazlrwm/iut-food-server:v2.15.0 # or :latest
 docker run -d -p 1234:1234 -v iut-food-data:/data \
-  ghcr.io/abolfazlrwm/iut-food-server:v2.14.0
+  ghcr.io/abolfazlrwm/iut-food-server:v2.15.0
 ```
 
 Or build it yourself from these sources:
@@ -509,6 +520,8 @@ test) and match the existing code style (4 spaces, `QStringLiteral`, documented 
 از نسخهٔ ۲.۱۲ هر رستوران «برنامه هفتگی» خود را منتشر می‌کند و رزروها با همان برنامه کنترل می‌شوند.
 از نسخهٔ ۲.۱۳ گفت‌وگوی هر سفارش یک اتاق خصوصی است: پیام‌ها و رویدادهای سفارش فقط بین مشتری و رستوران
 همان سفارش رد و بدل می‌شود، نام فرستنده را سرور ثبت می‌کند و هیچ نفر سومی پیام‌ها را نمی‌بیند.
+از نسخهٔ ۲.۱۴ جست‌وجوی غذا سراسری روی سیم است و از نسخهٔ ۲.۱۵ اعلان‌ها صدا دارند: آشپزخانه با زنگ
+رسیدن سفارش، مشتری با زنگ تغییر وضعیت و پیام — با یک کلید ساده برای بی‌صدا کردن.
 رابط کاربری کاملاً فارسی و راست‌به‌چپ است و داده‌های نمونه در اولین اجرا ساخته می‌شوند.
 
  اگر این پروژه برایتان مفید بود، یک ستاره بزنید!

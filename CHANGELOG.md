@@ -3,6 +3,41 @@
 All notable changes to IUT-Food are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly loosely).
 
+## [2.15.0] — 2026-12-03
+
+The audible-push release: the client finally reacts to the wire's
+push notifications the way a desktop app should.  The kitchen hears
+the sale land, the customer hears the kitchen move, and the
+dependabot hygiene patch rides along with no wire change at all.
+
+### Added
+- **Notification chimes** (`NotificationSound`, v2.15) — the events the
+  client already received now announce themselves.  The restaurant's
+  dashboard, which silently dropped the server's validated
+  `new_order_notification` push (a customer could pay and the orders
+  tab would never refresh itself), now rebuilds the table, names the
+  buyer on the status bar and rings a rising three-note chime; the
+  customer's status updates and chat replies ring a softer two-note
+  figure.  Because `Server::deliverToUsers` never echoes a session's
+  own action back, a chime always means somebody else did something
+  you care about.  Both windows carry a settings-menu mute switch
+  persisted under `notifications/sound` in QSettings.
+- `scripts/make_sounds.py` synthesizes the two chimes into
+  `resources/sounds/*.wav` deterministically — the assets stay
+  reproducible from code (same discipline as the brand assets and the
+  benchmark chart), with no recorded file of unknown provenance.
+
+### Changed
+- Qt Multimedia is an optional link, probed by CMake and qmake and
+  guarded by `IUT_HAVE_MULTIMEDIA`: the client builds the real audio
+  path when the module exists and compiles `play()` down to a no-op
+  where it does not — the server-only container image keeps building
+  from `qt6-base-dev` alone.  The CI legs that build the client
+  (matrix, apt, sanitizers, screenshots, every release job) install
+  the module, so the audio path compiles everywhere the client does.
+- `actions/setup-java` bumped 4.9.1 → 6.3.0 (dependabot, SHA-pinned
+  as always — the release workflow's Android leg is the only user).
+
 ## [2.14.0] — 2026-12-03
 
 The dish-search release: one wire command answers the campus-wide

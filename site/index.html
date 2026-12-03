@@ -176,6 +176,12 @@
       client already opens, each row stamped with its kitchen and ready for
       the cart &mdash; and a blank query is refused rather than matching
       everything.</dd>
+  <dt>Push notifications with a chime</dt>
+  <dd>The kitchen hears the order land: the server validates the announcement
+      against the order row, the dashboard refreshes itself and rings instead
+      of waiting for someone to reopen the tab. Customers hear status changes
+      and chat replies too &mdash; one settings switch mutes everything, and
+      the server never rings for your own actions.</dd>
   <dt>Private order rooms</dt>
   <dd>Every order has one chat room with exactly two members: the buyer and the
       kitchen. The server stamps the sender's name itself and refuses everyone
@@ -229,8 +235,8 @@ scripts/run_demo.sh    # builds if needed, seeds a fresh demo DB, starts server 
   each checksummed and carrying the same brand icon. The same sources also
   build the Docker image:
 </p>
-<pre><code>docker pull ghcr.io/abolfazlrwm/iut-food-server:v2.14.0
-docker run -d -p 1234:1234 -v iut-food-data:/data ghcr.io/abolfazlrwm/iut-food-server:v2.14.0
+<pre><code>docker pull ghcr.io/abolfazlrwm/iut-food-server:v2.15.0
+docker run -d -p 1234:1234 -v iut-food-data:/data ghcr.io/abolfazlrwm/iut-food-server:v2.15.0
 
 # or build it yourself from the sources:
 docker compose up    # serves on 1234, HEALTHCHECK reports healthy</code></pre>
