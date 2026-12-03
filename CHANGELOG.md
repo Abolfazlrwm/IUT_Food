@@ -3,6 +3,42 @@
 All notable changes to IUT-Food are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly loosely).
 
+## [2.16.1] - 2026-12-03
+
+The desk-test release: every v2.15/v2.16 feature was exercised end to end
+on the developer bench (server, TLS, metrics, chimes against a live
+PulseAudio sink, the whisper pipeline), and the two faults the bench
+exposed are fixed.  No wire command changes.
+
+### Fixed
+- **`run_demo.sh` could corrupt the parked database with stale WAL
+  sidecars** - the script parked and restored only `iut_food.db`, while
+  SQLite's `-wal`/`-shm` siblings stayed behind.  Killing a demo run
+  (or running it twice in a row) then left the restored database open
+  against the *demo's* WAL pages: the next server start died with
+  `disk I/O error` on `CREATE TABLE`, as reproduced on the bench.  The
+  sidecars now travel with the database in both directions, the demo
+  server is stopped (and waited for) *before* any file is restored, and
+  the fresh-demo path removes orphan sidecars too.
+- **The TLS demo could never pass its own health check** - the
+  `--healthcheck` probe spoke plain TCP only, so `run_demo.sh --tls`
+  always reported "server did not become healthy within 20s" and exited
+  1 while the TLS server sat there healthy (bench-verified with
+  `openssl s_client`: TLSv1.3 handshake completed), and the
+  `server-tls` service of `docker-compose.yml` reported "unhealthy"
+  forever for the same reason.  `--healthcheck` now accepts the
+  server's own `--tls-cert/--tls-key` pair and wraps the ping in TLS
+  (identity verification intentionally off: the demo certificate is
+  self-signed); the compose TLS service passes its flags along, the
+  Docker image's plain-port HEALTHCHECK is unchanged, and the probe
+  prints the transport it used
+  (`healthy: server version 2.16.1 (TLS)`).
+
+### Changed
+- `run_demo.sh`'s healthy banner now prints the healthcheck's own
+  answer (version + transport) instead of whatever log line happened
+  to be last in the server log.
+
 ## [2.16.0] — 2026-12-03
 
 The voice-and-audit release: the kitchen can now speak its search, and
