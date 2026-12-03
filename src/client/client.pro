@@ -1,5 +1,14 @@
 QT += core gui widgets network sql charts
 
+# v2.15: the notification chimes ride on Qt Multimedia when the module
+# is installed; server-only checkouts without it still build, with
+# NotificationSound compiled down to a no-op (same as the CMake
+# IUT_HAVE_MULTIMEDIA probe).
+qtHaveModule(multimedia) {
+    QT += multimedia
+    DEFINES += IUT_HAVE_MULTIMEDIA
+}
+
 CONFIG   += c++17
 
 TARGET   = iut-food-client
@@ -17,6 +26,7 @@ SOURCES += \
     menudialog.cpp \
     menuitemwidget.cpp \
     networkmanager.cpp \
+    notificationsound.cpp \
     ordertrackerdialog.cpp \
     profilepanel.cpp \
     restaurant.cpp \
@@ -42,6 +52,7 @@ HEADERS += \
     menudialog.h \
     menuitemwidget.h \
     networkmanager.h \
+    notificationsound.h \
     ordertrackerdialog.h \
     profilepanel.h \
     restaurant.h \

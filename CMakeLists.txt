@@ -27,6 +27,18 @@ set(CMAKE_AUTORCC ON)
 find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core Gui Widgets Network Sql Charts)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Gui Widgets Network Sql Charts)
 
+# v2.15: the notification chimes need Qt Multimedia, but the
+# server-only container image builds without it - so the client links
+# the module when it exists and NotificationSound stays silent when it
+# does not (IUT_HAVE_MULTIMEDIA guards the audio path).
+find_package(Qt${QT_VERSION_MAJOR} QUIET COMPONENTS Multimedia)
+if (TARGET Qt${QT_VERSION_MAJOR}::Multimedia)
+    set(IUT_HAVE_MULTIMEDIA ON)
+else()
+    set(IUT_HAVE_MULTIMEDIA OFF)
+endif()
+message(STATUS "Notification chimes (Qt Multimedia): ${IUT_HAVE_MULTIMEDIA}")
+
 # ----------------------------------------------------------------------
 # Shared data layer used by both executables
 # ----------------------------------------------------------------------
@@ -75,6 +87,7 @@ set(IUT_CLIENT_LIB_SOURCES
     src/client/restaurantmodel.cpp src/client/restaurantmodel.h
     src/client/restaurantdelegate.cpp src/client/restaurantdelegate.h
     src/client/restaurantitemwidget.cpp src/client/restaurantitemwidget.h src/client/restaurantitemwidget.ui
+    src/client/notificationsound.cpp src/client/notificationsound.h
     src/client/thememanager.cpp  src/client/thememanager.h
 )
 
@@ -86,6 +99,11 @@ target_link_libraries(iutfood_client
         Qt${QT_VERSION_MAJOR}::Widgets
         Qt${QT_VERSION_MAJOR}::Network
         Qt${QT_VERSION_MAJOR}::Charts)
+
+if (IUT_HAVE_MULTIMEDIA)
+    target_compile_definitions(iutfood_client PUBLIC IUT_HAVE_MULTIMEDIA)
+    target_link_libraries(iutfood_client PUBLIC Qt${QT_VERSION_MAJOR}::Multimedia)
+endif()
 
 # ----------------------------------------------------------------------
 # Client (GUI application).  AUTORCC compiles the qrc (icons + bundled

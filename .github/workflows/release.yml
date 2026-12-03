@@ -32,7 +32,7 @@ jobs:
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: "6.8"
-          modules: qtcharts qtimageformats
+          modules: qtcharts qtimageformats qtmultimedia
           cache: true
 
       - name: Configure and build
@@ -136,7 +136,7 @@ jobs:
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: "6.8"
-          modules: qtcharts qtimageformats
+          modules: qtcharts qtimageformats qtmultimedia
           cache: true
 
       - name: Configure and build
@@ -241,7 +241,7 @@ jobs:
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: "6.8"
-          modules: qtcharts qtimageformats
+          modules: qtcharts qtimageformats qtmultimedia
           cache: true
 
       - name: Configure and build
@@ -328,7 +328,7 @@ jobs:
           host: linux
           target: android
           arch: android_arm64_v8a
-          modules: qtcharts qtimageformats
+          modules: qtcharts qtimageformats qtmultimedia
           cache: true
 
       - name: Configure the cross build

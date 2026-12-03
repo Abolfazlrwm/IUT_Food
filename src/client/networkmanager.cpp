@@ -229,6 +229,11 @@ void NetworkManager::onReadyRead()
             emit restaurantsReceived(obj.value(QLatin1String("data")).toArray());
         } else if (type == QLatin1String("order_status_update_notification")) {
             emit orderStatusUpdated(obj.value(QLatin1String("data")).toObject());
+        } else if (type == QLatin1String("new_order_notification")) {
+            // v2.15: the dashboard used to drop this push silently - the
+            // restaurant only learned of a sale when it opened the orders
+            // tab by hand.  Now it refreshes and rings.
+            emit newOrderReceived(obj.value(QLatin1String("data")).toObject());
         } else if (type == QLatin1String("new_chat_message_notification")) {
             emit chatMessageReceived(obj.value(QLatin1String("data")).toObject());
         } else if (type == QLatin1String("response")) {

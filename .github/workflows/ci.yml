@@ -30,7 +30,7 @@ jobs:
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: ${{ matrix.qt-version }}
-          modules: qtcharts qtimageformats
+          modules: qtcharts qtimageformats qtmultimedia
           cache: true
 
       - name: Configure (CMake)
@@ -107,7 +107,10 @@ jobs:
           # libqt6sql6-sqlite: Ubuntu splits the Qt SQL drivers out of
           # qt6-base-dev; without it every SQLite-backed test suite fails
           # in initTestCase (db.openDataBase() returns false).
-          sudo apt-get install -y --no-install-recommends cmake g++ qt6-base-dev qt6-charts-dev libgl1-mesa-dev libqt6sql6-sqlite
+          # qt6-multimedia-dev: v2.15's notification chimes link the
+          # optional Multimedia module; the client builds the real audio
+          # path here instead of the silent fallback.
+          sudo apt-get install -y --no-install-recommends cmake g++ qt6-base-dev qt6-charts-dev qt6-multimedia-dev libgl1-mesa-dev libqt6sql6-sqlite
 
       - name: Configure (CMake)
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -129,7 +132,7 @@ jobs:
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: "6.8"
-          modules: qtcharts qtimageformats
+          modules: qtcharts qtimageformats qtmultimedia
           cache: true
 
       # The whole suite compiled with -fsanitize=address,undefined and
@@ -212,7 +215,7 @@ jobs:
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: "6.8"
-          modules: qtcharts qtimageformats
+          modules: qtcharts qtimageformats qtmultimedia
           cache: true
 
       - name: Install Pillow (webp + gif stitching)

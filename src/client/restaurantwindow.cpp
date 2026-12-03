@@ -1,9 +1,11 @@
 #include "restaurantwindow.h"
 #include "mealplandialog.h"
 #include "networkmanager.h"
+#include "notificationsound.h"
 #include "orderstatus.h"
 #include "restaurant.h"
 
+#include <QAction>
 #include <QComboBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -38,8 +40,36 @@ RestaurantWindow::RestaurantWindow(Restaurant *restaurant, QWidget *parent)
         const int orderId = data.value(QLatin1String("order_id")).toInt();
         m_chatHistory->append(
             QStringLiteral("سفارش #%1 — %2: %3").arg(orderId).arg(sender).arg(text));
+        // v2.15: the customer's question deserves an ear, not just an eye.
+        NotificationSound::play(NotificationSound::Kind::Chat);
     });
     connect(&net, &NetworkManager::orderStatusUpdated, this, &RestaurantWindow::updateOrdersView);
+
+    // v2.15: the kitchen hears the sale land.  The server validated the
+    // announcement against the order row and routed it here alone, and
+    // it never echoes the restaurant's own status changes back - so
+    // this chime always means a customer just paid.
+    connect(&net, &NetworkManager::newOrderReceived, this, [this](const QJsonObject &data) {
+        updateOrdersView();
+        NotificationSound::play(NotificationSound::Kind::NewOrder);
+        statusBar()->showMessage(
+            QStringLiteral("سفارش جدید #%1 از %2 — %3 تومان")
+                .arg(data.value(QLatin1String("order_id")).toInt())
+                .arg(data.value(QLatin1String("customer")).toString())
+                .arg(QString::number(
+                    data.value(QLatin1String("total_price")).toDouble(), 'f', 0)),
+            8000);
+    });
+
+    // v2.15: the same mute switch as the customer's window, remembered
+    // in the same QSettings key.
+    auto *settingsMenu = menuBar()->addMenu(QStringLiteral("تنظیمات"));
+    QAction *soundAction = settingsMenu->addAction(QStringLiteral("صدای اعلان‌ها"));
+    soundAction->setCheckable(true);
+    soundAction->setChecked(NotificationSound::enabled());
+    connect(soundAction, &QAction::toggled, this, [](bool on) {
+        NotificationSound::setEnabled(on);
+    });
 }
 
 RestaurantWindow::~RestaurantWindow() = default;

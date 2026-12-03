@@ -85,6 +85,10 @@ signals:
 
     void restaurantsReceived(const QJsonArray &restaurantsData);
     void orderStatusUpdated(const QJsonObject &orderData);
+    //! v2.15: the kitchen's push - the server routes this to the owning
+    //! restaurant's sessions only, after reading every field back from
+    //! the order row, so a forged announcement cannot travel.
+    void newOrderReceived(const QJsonObject &orderData);
     void chatMessageReceived(const QJsonObject &messageData);
     void operationResult(const QString &command, bool success, const QString &message);
 

@@ -8,4 +8,8 @@
         <file alias="Vazirmatn-Regular.ttf">../fonts/Vazirmatn-Regular.ttf</file>
         <file alias="Vazirmatn-Bold.ttf">../fonts/Vazirmatn-Bold.ttf</file>
     </qresource>
+    <qresource prefix="/sounds">
+        <file alias="notify.wav">sounds/notify.wav</file>
+        <file alias="neworder.wav">sounds/neworder.wav</file>
+    </qresource>
 </RCC>

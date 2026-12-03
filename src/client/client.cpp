@@ -6,6 +6,7 @@
 #include "mealplan.h"
 #include "menudialog.h"
 #include "networkmanager.h"
+#include "notificationsound.h"
 #include "orderstatus.h"
 #include "ordertrackerdialog.h"
 #include "profilepanel.h"
@@ -16,6 +17,7 @@
 #include "thememanager.h"
 #include "version.h"
 
+#include <QAction>
 #include <QDebug>
 #include <QEvent>
 #include <QLabel>
@@ -78,6 +80,20 @@ Client::Client(int userId, const QString &username, DataBaseHandler *dbHandler, 
     // Push notifications from the server (restaurant confirms/ships an order).
     connect(&net, &NetworkManager::orderStatusUpdated, this, &Client::onOrderStatusUpdated);
     connect(&net, &NetworkManager::chatMessageReceived, this, &Client::onNewChatMessage);
+
+    // v2.15: the chimes behind those pushes live in NotificationSound;
+    // this menu is the single switch that mutes them, remembered by
+    // QSettings for the next launch like the connection settings.
+    auto *settingsMenu = menuBar()->addMenu(QStringLiteral("تنظیمات"));
+    QAction *soundAction = settingsMenu->addAction(QStringLiteral("صدای اعلان‌ها"));
+    soundAction->setCheckable(true);
+    soundAction->setChecked(NotificationSound::enabled());
+    soundAction->setToolTip(QStringLiteral(
+        "پخش صدا هنگام رسیدن اعلان وضعیت سفارش یا پیام جدید"));
+    connect(soundAction, &QAction::toggled, this, [](bool on) {
+        NotificationSound::setEnabled(on);
+    });
+
     onNetworkStatusChanged();
 }
 
@@ -374,6 +390,10 @@ void Client::onOrderStatusUpdated(const QJsonObject &orderData)
     statusBar()->showMessage(
         QStringLiteral("وضعیت سفارش #%1: %2").arg(orderId).arg(OrderStatus::toPersian(newStatus)),
         8000);
+
+    // v2.15: the audible version of the same news - the tracker dialog
+    // updates in place, the chime reaches the user who is elsewhere.
+    NotificationSound::play(NotificationSound::Kind::StatusUpdate);
 }
 
 void Client::onNewChatMessage(const QJsonObject &chatData)
@@ -386,6 +406,10 @@ void Client::onNewChatMessage(const QJsonObject &chatData)
     const QString message = chatData.value(QLatin1String("message_text")).toString();
     if (m_profilePanel)
         m_profilePanel->appendIncomingChat(orderId, sender, message);
+
+    // v2.15: a reply is only a reply when someone else sent it - the
+    // server already excludes the acting session from its own pushes.
+    NotificationSound::play(NotificationSound::Kind::Chat);
 }
 
 void Client::on_showRestaurantsButton_clicked()
