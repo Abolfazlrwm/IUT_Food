@@ -114,8 +114,24 @@ set(IUT_CLIENT_LIB_SOURCES
 )
 
 if (IUT_HAVE_VOICE_SEARCH)
+    # The voice-search engine lives in its own static library so the
+    # plumbing test suite can link it without dragging Qt Multimedia
+    # (and its runtime DLL chain) into a GUI-less test binary - the
+    # Windows loader refuses such an import list with 0xc0000135.
+    # The dialog stays with the client, which also links Multimedia.
+    add_library(iutfood_voice STATIC
+        src/client/voicesearchengine.cpp src/client/voicesearchengine.h)
+    target_include_directories(iutfood_voice PUBLIC src/client)
+    target_compile_definitions(iutfood_voice PUBLIC IUT_HAVE_VOICE_SEARCH)
+    target_link_libraries(iutfood_voice
+        PUBLIC
+            Qt${QT_VERSION_MAJOR}::Core
+            Qt${QT_VERSION_MAJOR}::Network
+            whisper)
+endif()
+
+if (IUT_HAVE_VOICE_SEARCH)
     list(APPEND IUT_CLIENT_LIB_SOURCES
-        src/client/voicesearchengine.cpp src/client/voicesearchengine.h
         src/client/voicesearchdialog.cpp src/client/voicesearchdialog.h)
 endif()
 
@@ -135,9 +151,9 @@ endif()
 
 if (IUT_HAVE_VOICE_SEARCH)
     target_compile_definitions(iutfood_client PUBLIC IUT_HAVE_VOICE_SEARCH)
-    # Static whisper + its ggml core land inside the client binary; the
-    # models stay external (first-run download or a user file).
-    target_link_libraries(iutfood_client PUBLIC whisper)
+    # The engine (whisper + ggml, static) travels through iutfood_voice;
+    # the dialog's capture layer brings Qt Multimedia on top.
+    target_link_libraries(iutfood_client PUBLIC iutfood_voice)
 endif()
 
 # ----------------------------------------------------------------------
@@ -305,10 +321,11 @@ if (Qt${QT_VERSION_MAJOR}Test_FOUND AND NOT ANDROID)
         Qt${QT_VERSION_MAJOR}::Network)
 
     # The v2.16 voice-search suite exercises the client library's engine
-    # (WAV decode, normalization, no-model failure path); whisper and the
-    # Multimedia headers arrive through the client's PUBLIC interface.
+    # (WAV decode, normalization, snapping, no-model failure path) via
+    # the lean iutfood_voice library - Core/Network/Test only, no
+    # Multimedia DLL chain in the test binary.
     if (IUT_HAVE_VOICE_SEARCH)
-        target_link_libraries(voicesearch_tests PRIVATE iutfood_client)
+        target_link_libraries(voicesearch_tests PRIVATE iutfood_voice)
     endif()
 else()
     message(STATUS "Qt Test not found - unit tests will not be built")
