@@ -40,16 +40,6 @@ jobs:
         run: cmake --build build --config Release -j"$(nproc 2>/dev/null || echo 4)"
         shell: bash
 
-      # TEMPORARY v2.16 diagnosis: name the DLL the Windows loader misses
-      # for voicesearch_tests (exit 0xc0000135). Remove once fixed.
-      - name: Diagnose voicesearch_tests imports (temporary)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          DBT=$(ls "/c/Program Files/Microsoft Visual Studio/2022/"*/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe 2>/dev/null | head -1)
-          echo "dumpbin: $DBT"
-          "$DBT" //DEPENDENTS build/Release/voicesearch_tests.exe 2>/dev/null | sed -n '/dependencies/,/Summary/p'
-
       - name: Unit tests (Qt Test)
         run: ctest --test-dir build --output-on-failure -C Release
 
