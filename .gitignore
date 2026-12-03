@@ -77,6 +77,7 @@ package.json
 /scripts/merge_report.py
 /scripts/mock_*.py
 /scripts/patch_docx_footers.py
+/scripts/extract_apk_cert.py
 /scripts/poll_run_*.py
 /scripts/vercel_deploy.py
 /scripts/verify_image.py
