@@ -63,16 +63,37 @@ echo "client: $CLIENT_BIN"
 echo "server: $SERVER_BIN"
 
 # ---- fresh demo database (backup yours; restored on exit) ---------------
+# SQLite writes through iut_food.db-wal/-shm sidecars.  They travel with
+# the database in both directions: a parked database restored next to the
+# demo's stale WAL pages is exactly the "disk I/O error" trap the very
+# first double-demo run exposed, and an abandoned demo run must not leave
+# orphan sidecars for the next server to trip over.
 DB_PATH="${CLIENT_BIN%/*}/iut_food.db"
 if [ -f "$DB_PATH" ]; then
     BACKUP_DB="$(mktemp -u /tmp/iut-food-demo-db.XXXXXX)"
     mv "$DB_PATH" "$BACKUP_DB"
+    for side in -wal -shm; do
+        [ -f "$DB_PATH$side" ] && mv "$DB_PATH$side" "$BACKUP_DB$side"
+    done
     echo "your existing database is parked at $BACKUP_DB (restored on exit)"
 fi
 restore_db() {
-    [ -n "${BACKUP_DB:-}" ] && [ -f "${BACKUP_DB:-}" ] \
-        && mv -f "$BACKUP_DB" "$DB_PATH" || rm -f "$DB_PATH"
-    [ -n "${SERVER_PID:-}" ] && kill "$SERVER_PID" 2>/dev/null || true
+    # Stop the demo server BEFORE touching any files: a live writer must
+    # never race the restore, and its WAL sidecars must be settled (or
+    # dropped) before the parked database takes their place again.
+    if [ -n "${SERVER_PID:-}" ]; then
+        kill "$SERVER_PID" 2>/dev/null || true
+        wait "$SERVER_PID" 2>/dev/null || true
+    fi
+    if [ -n "${BACKUP_DB:-}" ] && [ -f "${BACKUP_DB:-}" ]; then
+        rm -f "$DB_PATH-wal" "$DB_PATH-shm" # the demo's own sidecars go with it
+        mv -f "$BACKUP_DB" "$DB_PATH"
+        for side in -wal -shm; do
+            [ -f "$BACKUP_DB$side" ] && mv -f "$BACKUP_DB$side" "$DB_PATH$side"
+        done
+    else
+        rm -f "$DB_PATH" "$DB_PATH-wal" "$DB_PATH-shm"
+    fi
 }
 trap restore_db EXIT
 
@@ -109,8 +130,9 @@ echo "starting server on 127.0.0.1:$PORT (log: /tmp/iut-food-demo-server.log)"
     > /tmp/iut-food-demo-server.log 2>&1 &
 SERVER_PID=$!
 
+HEALTH_OUT=""
 for _ in $(seq 1 40); do
-    if "$SERVER_BIN" --healthcheck --port "$PORT" >/dev/null 2>&1; then
+    if HEALTH_OUT="$($SERVER_BIN --healthcheck --port "$PORT" ${TLS_FLAGS[@]+"${TLS_FLAGS[@]}"} 2>/dev/null)"; then
         HEALTHY=1; break
     fi
     sleep 0.5
@@ -120,7 +142,7 @@ if [ "${HEALTHY:-0}" -ne 1 ]; then
     tail -20 /tmp/iut-food-demo-server.log
     exit 1
 fi
-echo "server healthy: $(tail -1 /tmp/iut-food-demo-server.log | head -c 120)"
+echo "server healthy: $(printf '%.120s' "${HEALTH_OUT:-ok}")"
 [ "$METRICS" -eq 1 ] && echo "Prometheus metrics: http://127.0.0.1:9101/metrics"
 
 # ---- hand over to the GUI ----------------------------------------------
