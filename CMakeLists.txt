@@ -53,6 +53,13 @@ if (IUT_ENABLE_VOICE_SEARCH AND NOT ANDROID AND TARGET Qt${QT_VERSION_MAJOR}::Mu
     include(FetchContent)
     set(BUILD_SHARED_LIBS OFF)
     set(WHISPER_BUILD_IS_DEV OFF)
+    # ggml's OpenMP build drags a runtime the app cannot ship: MSVC
+    # wants vcomp140.dll, LLVM builds want libomp.dll - windeployqt
+    # copies neither, so a clean Windows box would refuse to start the
+    # client with 0xc0000135.  ggml's own thread pool (std::thread)
+    # carries the parallelism instead; transcribing a spoken dish name
+    # does not miss the difference.
+    set(GGML_OPENMP OFF)
     FetchContent_Declare(whispercpp
         URL https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz
         URL_HASH SHA256=7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445)
