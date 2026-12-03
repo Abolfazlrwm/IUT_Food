@@ -68,7 +68,11 @@ services:
               "--backup-dir", "/data/backups", "--backup-interval", "60",
               "--audit-file", "/data/audit/audit.jsonl"]
     healthcheck:
-      test: ["CMD", "/app/iut-food-server", "--healthcheck", "--port", "1234"]
+      # v2.16.1: the probe speaks TLS when it carries the server's own
+      # cert flags - before this, the encrypted stack reported
+      # "unhealthy" forever even while serving perfectly.
+      test: ["CMD", "/app/iut-food-server", "--healthcheck", "--port", "1234",
+             "--tls-cert", "/certs/server.crt", "--tls-key", "/certs/server.key"]
       interval: 30s
       timeout: 5s
       start_period: 15s

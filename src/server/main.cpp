@@ -5,11 +5,13 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTcpSocket>
+#include <QSslSocket>
 #include <QTimer>
 #include <QDebug>
 #include <atomic>
 #include <csignal>
 #include <cstdio>
+#include <memory>
 
 #include "databasehandler.h"
 #include "demodata.h"
@@ -60,25 +62,47 @@ void installStopHandlers()
 //! health check must never touch (or lock) the SQLite file of the
 //! process it is probing - and inside the container the probe runs
 //! while the real server already owns the database.
-bool runHealthCheck(const QString &host, quint16 port, int timeoutMs = 5000)
+//!
+//! v2.16.1: TLS-aware.  Passing the server's own --tls-cert/--tls-key
+//! pair makes the probe wrap the ping in TLS, exactly like a real
+//! client would - before this, scripts/run_demo.sh --tls could never
+//! see its own server become healthy because the plain probe cannot
+//! speak to a TLS listener.  The demo certificate is self-signed, so
+//! the probe verifies nothing about the identity - it only wants the
+//! encrypted transport the ping needs.
+bool runHealthCheck(const QString &host, quint16 port, bool useTls, int timeoutMs = 5000)
 {
-    QTcpSocket socket;
-    socket.connectToHost(host, port);
-    if (!socket.waitForConnected(timeoutMs)) {
-        std::fputs("unhealthy: cannot connect\n", stderr);
-        return false;
+    std::unique_ptr<QAbstractSocket> socket;
+    if (useTls) {
+        auto *ssl = new QSslSocket;
+        socket.reset(ssl);
+        ssl->setPeerVerifyMode(QSslSocket::VerifyNone); // self-signed demo cert
+        ssl->connectToHostEncrypted(host, port);
+        if (!ssl->waitForEncrypted(timeoutMs)) {
+            std::fprintf(stderr, "unhealthy: TLS handshake failed: %s\n",
+                         qPrintable(ssl->errorString()));
+            return false;
+        }
+    } else {
+        socket = std::make_unique<QTcpSocket>();
+        socket->connectToHost(host, port);
+        if (!socket->waitForConnected(timeoutMs)) {
+            std::fputs("unhealthy: cannot connect\n", stderr);
+            return false;
+        }
     }
-    socket.write(QByteArrayLiteral("{\"command\":\"ping\"}\n"));
-    socket.flush();
+    socket->write(QByteArrayLiteral("{\"command\":\"ping\"}\n"));
+    socket->flush();
     const QDeadlineTimer deadline(timeoutMs);
     while (!deadline.hasExpired()) {
-        if (!socket.waitForReadyRead(qMax(1, int(deadline.remainingTime()))))
+        if (!socket->waitForReadyRead(qMax(1, int(deadline.remainingTime()))))
             break;
-        while (socket.canReadLine()) {
-            const QJsonObject obj = QJsonDocument::fromJson(socket.readLine().trimmed()).object();
+        while (socket->canReadLine()) {
+            const QJsonObject obj = QJsonDocument::fromJson(socket->readLine().trimmed()).object();
             if (obj.value(QLatin1String("type")).toString() == QLatin1String("pong")) {
-                std::printf("healthy: server version %s\n",
-                            qPrintable(obj.value(QLatin1String("server_version")).toString()));
+                std::printf("healthy: server version %s%s\n",
+                            qPrintable(obj.value(QLatin1String("server_version")).toString()),
+                            useTls ? " (TLS)" : "");
                 return true;
             }
         }
@@ -176,7 +200,8 @@ int main(int argc, char *argv[])
     // server already owns the SQLite file.
     if (parser.isSet(healthCheckOption)) {
         const quint16 probePort = quint16(qMax(1, parser.value(portOption).toInt()));
-        return runHealthCheck(parser.value(hostOption), probePort) ? 0 : 1;
+        const bool probeTls = parser.isSet(tlsCertOption) && parser.isSet(tlsKeyOption);
+        return runHealthCheck(parser.value(hostOption), probePort, probeTls) ? 0 : 1;
     }
 
     Logger::instance().configure(parser.value(logFileOption),
