@@ -12,6 +12,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QTabWidget>
@@ -56,8 +57,7 @@ RestaurantWindow::RestaurantWindow(Restaurant *restaurant, QWidget *parent)
             QStringLiteral("سفارش جدید #%1 از %2 — %3 تومان")
                 .arg(data.value(QLatin1String("order_id")).toInt())
                 .arg(data.value(QLatin1String("customer")).toString())
-                .arg(QString::number(
-                    data.value(QLatin1String("total_price")).toDouble(), 'f', 0)),
+                .arg(QString::number(data.value(QLatin1String("total_price")).toDouble(), 'f', 0)),
             8000);
     });
 
@@ -67,9 +67,8 @@ RestaurantWindow::RestaurantWindow(Restaurant *restaurant, QWidget *parent)
     QAction *soundAction = settingsMenu->addAction(QStringLiteral("صدای اعلان‌ها"));
     soundAction->setCheckable(true);
     soundAction->setChecked(NotificationSound::enabled());
-    connect(soundAction, &QAction::toggled, this, [](bool on) {
-        NotificationSound::setEnabled(on);
-    });
+    connect(soundAction, &QAction::toggled, this,
+            [](bool on) { NotificationSound::setEnabled(on); });
 }
 
 RestaurantWindow::~RestaurantWindow() = default;

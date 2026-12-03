@@ -21,6 +21,7 @@
 #include <QDebug>
 #include <QEvent>
 #include <QLabel>
+#include <QMenuBar>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
@@ -88,11 +89,9 @@ Client::Client(int userId, const QString &username, DataBaseHandler *dbHandler, 
     QAction *soundAction = settingsMenu->addAction(QStringLiteral("صدای اعلان‌ها"));
     soundAction->setCheckable(true);
     soundAction->setChecked(NotificationSound::enabled());
-    soundAction->setToolTip(QStringLiteral(
-        "پخش صدا هنگام رسیدن اعلان وضعیت سفارش یا پیام جدید"));
-    connect(soundAction, &QAction::toggled, this, [](bool on) {
-        NotificationSound::setEnabled(on);
-    });
+    soundAction->setToolTip(QStringLiteral("پخش صدا هنگام رسیدن اعلان وضعیت سفارش یا پیام جدید"));
+    connect(soundAction, &QAction::toggled, this,
+            [](bool on) { NotificationSound::setEnabled(on); });
 
     onNetworkStatusChanged();
 }

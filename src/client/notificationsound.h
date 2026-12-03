@@ -40,7 +40,12 @@ class NotificationSound
 public:
     //! Which chime to play.  StatusUpdate and Chat share the customer's
     //! figure; NewOrder uses the restaurant's louder rising one.
-    enum class Kind { StatusUpdate, NewOrder, Chat };
+    enum class Kind
+    {
+        StatusUpdate,
+        NewOrder,
+        Chat
+    };
 
 #ifdef IUT_HAVE_MULTIMEDIA
     //! Plays the chime for \p kind unless the user muted notifications.
@@ -67,7 +72,7 @@ public:
 #else
     //! Audio-less build (server-only container): the switch stays, the
     //! sound does not - play() deliberately does nothing.
-    static void play(Kind) { }
+    static void play(Kind) {}
 #endif
 
     //! True unless the user muted the chimes in a settings menu.
