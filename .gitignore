@@ -94,3 +94,6 @@ package.json
 
 # Local Qt/toolchain install logs
 /aqtinstall.log
+/scripts/final_regression.sh
+/scripts/model_download.sh
+/scripts/desk_test.sh
