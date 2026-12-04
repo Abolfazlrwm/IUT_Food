@@ -355,10 +355,9 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
     dump_ui(art_dir, "dump_before_login.xml")
 
     # submit: tap the login button itself (safer than the default-button ENTER)
-    def login_btn(nodes):
-        return [n for n in nodes
-                if "ورود" in (n["desc"] + n["text"]) and n["clickable"]
-                and "ایجاد" not in (n["desc"] + n["text"])]
+    def login_btn(n):
+        blob = n["desc"] + n["text"]
+        return "ورود" in blob and n["clickable"] and "ایجاد" not in blob
     tap_node(step, parse_nodes(dump_ui()), login_btn, "login submit")
     log("credentials submitted, polling the server audit trail")
 
