@@ -302,6 +302,45 @@ def tap_node(step, nodes, pred, what, verify_pred=None, tries=3):
 
 # ---------------- device-side ground truth ---------------------------------
 
+def probe_reverse_path(art_dir):
+    """Prove the adb reverse mapping end to end: a real ping typed into
+    toybox nc ON the device, through the reverse, against the host server.
+    A pong here means the path the app will take is alive."""
+    cmd = 'printf \'%s\\n\' \'{"command":"ping"}\' | toybox nc 127.0.0.1 1234'
+    r = subprocess.run([ADB, "shell", cmd], capture_output=True, text=True,
+                       timeout=25)
+    out = (r.stdout or r.stderr).strip()
+    log(f"device-side ping probe through adb reverse: {out[:140]!r}")
+    with open(os.path.join(art_dir, "reverse_probe.txt"), "w") as f:
+        f.write(out)
+    return '"pong"' in out
+
+
+def server_evidence(art_dir):
+    """Both ends' logs when the session dies between them: the server
+    container's own log (connections? login attempts?) and the APK's
+    declared permissions (a missing INTERNET kills QtNetwork silently)."""
+    try:
+        r = subprocess.run(["docker", "logs", "--tail", "80", "iut-e2e-server"],
+                           capture_output=True, text=True, timeout=30)
+        with open(os.path.join(art_dir, "server_logs.txt"), "w") as f:
+            f.write((r.stdout or "") + (r.stderr or ""))
+        log("server log tail: " + ((r.stdout or r.stderr).strip()[-500:]))
+    except Exception as exc:
+        log(f"docker logs unavailable: {exc}")
+    home = os.environ.get("ANDROID_HOME")
+    if home:
+        bt = os.path.join(home, "build-tools")
+        if os.path.isdir(bt):
+            newest = sorted(os.listdir(bt))[-1]
+            aapt = os.path.join(bt, newest, "aapt")
+            apk = os.path.join(art_dir, "..", "client-e2e-signed.apk")
+            r = subprocess.run([aapt, "dump", "permissions", apk],
+                               capture_output=True, text=True, timeout=30)
+            log(f"apk permissions: {(r.stdout or r.stderr).strip()[:400]}")
+            with open(os.path.join(art_dir, "apk_permissions.txt"), "w") as f:
+                f.write((r.stdout or "") + (r.stderr or ""))
+
 def pull_device_db(package, art_dir):
     """Pull the app's own sqlite database and dump its users table.
 
@@ -467,6 +506,7 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
 
     # the honest proof: the server saw an admin session open
     t0 = time.time()
+    reached_server = False
     while time.time() - t0 < audit_deadline_s:
         if os.path.exists(audit_path):
             with open(audit_path, "r", errors="replace") as f:
@@ -475,11 +515,23 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
                         step.ok("audit login_ok(admin)", line.strip()[:160])
                         screencap(step, art_dir, "03_admin_panel.png")
                         return line.strip()
+                    if '"login_' in line:
+                        reached_server = True  # the request DID arrive
         time.sleep(3)
     screencap(step, art_dir, "03_failure_state.png")
     dump_ui(art_dir, "dump_failure.xml")
+    # when the dialog accepted but the audit stayed silent, the question is
+    # WHERE the session died - collect both ends' evidence
+    server_evidence(art_dir)
+    if not reached_server:
+        step.fail("audit login_ok(admin)",
+                  "the dialog accepted the local login but the server's audit "
+                  "trail shows NO login attempt at all - the client's TCP "
+                  "session never reached the server (see server_logs.txt, "
+                  "apk permissions and the reverse-path probe)")
     step.fail("audit login_ok(admin)",
-              f"no admin session in {audit_path} within {audit_deadline_s}s")
+              f"the server saw login attempts but no successful admin session "
+              f"in {audit_path} within {audit_deadline_s}s")
 
 
 def main():
@@ -507,6 +559,14 @@ def main():
         # pre-filled default host then points at the real server
         adb("reverse", "tcp:1234", "tcp:1234")
         step.ok("adb reverse tcp:1234")
+
+        # pre-flight: prove the reverse path from the DEVICE side, exactly
+        # the route the app is about to take
+        if probe_reverse_path(args.artifacts):
+            step.ok("reverse-path probe", "device ping reached the server")
+        else:
+            log("WARNING: the device-side probe got no pong - the adb "
+                "reverse relay is broken; the app will not reach the server")
 
         adb("install", "-r", "-t", args.apk, timeout=300)
         step.ok("apk install", args.apk)
