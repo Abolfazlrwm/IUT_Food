@@ -362,6 +362,19 @@ jobs:
           modules: qtcharts qtimageformats qtmultimedia
           cache: true
 
+      - name: Cache gradle for the androiddeployqt build
+        # androiddeployqt drives gradle, gradle fetches its build deps
+        # from Maven Central - and Maven hands out 429s to the runner's
+        # shared egress IPs in bursts.  With the caches restored the
+        # build needs no Maven traffic at all.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-androiddeployqt-qt663-x86_64
+          restore-keys: gradle-androiddeployqt-qt663-x86_64
+
       - name: Build the client APK (x86_64, same sources as the release arm64 APK)
         run: |
           cmake -B build-android -DCMAKE_BUILD_TYPE=Release \
@@ -371,18 +384,23 @@ jobs:
           # Maven Central - and Maven hands out transient 429s.  Retry the
           # build before falling back; gradle caches what it already got.
           BUILD_OK=""
-          for i in 1 2 3; do
+          for i in 1 2 3 4; do
             if cmake --build build-android -j"$(nproc)" --target apk; then
               BUILD_OK=1
               break
             fi
             echo "apk build attempt $i failed (maven/gradle transient?) - retrying"
-            sleep 20
+            sleep 60
           done
           if [ -z "$BUILD_OK" ]; then
             SETTINGS="$(ls build-android/android-*deployment-settings.json 2>/dev/null | head -1)"
-            "$QT_ROOT_DIR/bin/androiddeployqt" --input "$SETTINGS" \
-              --output build-android/android-build --apk build-android/client-e2e.apk
+            if [ -n "$SETTINGS" ] && [ -x "$QT_ROOT_DIR/bin/androiddeployqt" ]; then
+              "$QT_ROOT_DIR/bin/androiddeployqt" --input "$SETTINGS" \
+                --output build-android/android-build --apk build-android/client-e2e.apk
+            else
+              echo "no deployment settings or androiddeployqt - cannot fall back" >&2
+              exit 1
+            fi
           fi
           APK="$(ls build-android/android-build/build/outputs/apk/debug/*.apk 2>/dev/null | head -1)"
           [ -n "$APK" ] || APK="$(find build-android -name '*.apk' 2>/dev/null | head -1)"
