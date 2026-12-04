@@ -3,6 +3,52 @@
 All notable changes to IUT-Food are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly loosely).
 
+## [2.17.0] - 2026-12-04
+
+The on-device proof release: CI now boots the shipped client sources on a
+real Android system, drives the whole admin journey - open the admin
+entry, type the credentials, flip the TLS switch, submit - against the
+published ghcr server through `adb reverse`, and the pass condition is
+the server's own audit trail: a fresh `login_ok` for `admin`.  Seventeen
+red runs were spent pinning down every layer that could lie - the APK's
+real package id, the emulator's AVD home, the runner's empty kvm group,
+the a11y bridge that keeps field text private, Gboard's composing
+handshake, and an `adb root` call that silently dropped the reverse
+relay - and the surviving test asserts every one of them.
+
+### Added
+- **Android emulator E2E (`android-e2e` CI job + `scripts/android_e2e.py`)**
+  - the client cross-builds for the emulator's x86_64 ABI on the same
+    Qt 6.6 Android kit as the release arm64 APK (the runner's `/dev/kvm`
+    is opened up to the job because the image ships it root-only), a real
+    server runs from the published ghcr image with its audit trail
+    mounted, and the APK is debug-signed so the emulator will have it.
+    The drive reads Qt's accessibility tree through `uiautomator dump`:
+    every field, button and checkbox is located and verified before it is
+    used - no blind coordinates - and the TAB-focus navigation types
+    cleanly where touch-focus races the IME.  Evidence ships with every
+    run: stage screenshots (blank-checked by a dependency-free PNG
+    decoder), the a11y dumps, the on-device sqlite (pulled via adb root,
+    users table asserted non-empty), the server container's log and the
+    APK's declared permissions.
+- **The login dialog remembers the last successful username** - prefilled
+  from `login/last_username` on the next launch, saved only when the
+  local login passes, never the password.  It is the field a person
+  retypes every morning; it is also what the E2E's recovery leans on: a
+  locally-rejected attempt restarts the app with a pre-seeded settings
+  file (written via adb root; two candidate paths cover the
+  Qt-version-dependent QSettings location) so the flaky first-keystroke
+  race never blocks the proof.
+
+### Fixed
+- **The APK's package id is documented honestly** - `QT_ANDROID_PACKAGE_NAME
+  "ir.iut.food"` has been ignored by the Qt 6.6 Android kit (the newest
+  release that ships Android binaries) since v2.8; every shipped APK
+  carries the generated default `org.qtproject.example.iut_food_client`.
+  The dead property is gone from CMakeLists with a note explaining why
+  the default id must stay: a rename would make Android treat the update
+  as a different app and force a manual uninstall on every phone.
+
 ## [2.16.1] - 2026-12-03
 
 The desk-test release: every v2.15/v2.16 feature was exercised end to end

@@ -512,6 +512,7 @@ IUT-Food/
 - [x] Scheduled reservations with pickup slots (v2.11)
 - [x] Weekly meal plans the reservations aim at (v2.12)
 - [x] Per-order chat rooms and targeted order notifications (v2.13)
+- [x] The Android emulator E2E: the client boots, renders and logs the admin in on a real device in CI (v2.17)
 - [ ] WebSocket transport option
 - [ ] Telegram bot for order notifications
 
