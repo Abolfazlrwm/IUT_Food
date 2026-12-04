@@ -361,32 +361,34 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
         return ""
     screencap(step, art_dir, "02_login.png")
 
-    # Gboard stays ACTIVE: the run with the IME disabled lost the first
-    # character of the first injected stream ("dmina"), while the earlier
-    # run that typed with the IME running landed its text verbatim.  The
-    # initial "Gboard rewrites injected text" suspicion was wrong - that
-    # corruption was the driver's own blind retries appending.  What the
-    # focus tap does cost is one injected event, so a sacrificial char is
-    # typed and undone before the real payload (see type_field below).
+    # Gboard stays ACTIVE, and the fields are reached by TAB navigation,
+    # never by tapping.  Fifteen runs of evidence: with TAB focus (run 11)
+    # the injected text landed verbatim three times in a row, while every
+    # tap-then-type variant lost exactly the first keystroke ("dmina") -
+    # the touch-focus transition eats one event, with or without the IME,
+    # with or without a sacrificial char.  So the drive reads the a11y
+    # tree, TAB-walks until the target widget reports focused=true, and
+    # only then types or presses SPACE.
 
-    # username: tap the field, sacrifice one event, then type.  Three runs
-    # pinned the pattern down: exactly ONE injected event after the focus
-    # tap vanishes ("dmina" = admin minus its first letter, with and
-    # without a DEL storm around it - the focus transition eats the first
-    # keystroke).  So: dummy char first (it is the one that dies), one DEL
-    # to undo it if it survives, then the real payload.
+    def tab_to(needle, what, max_tabs=14, want_checked=None):
+        """Walk the focus chain with TAB until the widget matching needle
+        is focused.  want_checked filters checkboxes by their state."""
+        for i in range(max_tabs + 1):
+            nodes = parse_nodes(dump_ui(art_dir, f"dump_walk_{what}_{i}.xml"))
+            hits = [n for n in nodes
+                    if n["focusable"] and needle in (n["desc"] + " " + n["text"])
+                    and (want_checked is None or n["checkable"])]
+            if hits and hits[0]["focused"] \
+                    and (want_checked is None or hits[0]["checked"] == want_checked):
+                step.ok(f"focus:{what}", f"focused after {i} TABs")
+                return True
+            adb("shell", "input", "keyevent", "61")  # TAB
+            time.sleep(1)
+        step.fail(f"focus:{what}", f"never focused within {max_tabs} TABs")
+        return False
+
     def type_field(needle, text, what):
-        nodes = parse_nodes(dump_ui())
-        field = find_field(nodes, needle)
-        if not field:
-            step.fail(f"type:{what}", f"no focusable field carrying '{needle}'")
-        c = center(field["bounds"])
-        adb("shell", "input", "tap", str(c[0]), str(c[1]))
-        time.sleep(1.5)
-        adb("shell", "input", "text", "0")   # the sacrificial first event
-        time.sleep(1)
-        adb("shell", "input", "keyevent", "67")  # DEL - undoes it if it landed
-        time.sleep(1)
+        tab_to(needle, what)
         adb("shell", "input", "text", text)
         time.sleep(1.5)
         fresh = dump_ui(art_dir, f"dump_after_{what}.xml")
@@ -404,21 +406,30 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
     type_field("نام کاربری", "admin", "username")
     type_field("رمز عبور", "admin123", "password")
 
-    # TLS checkbox: the demo server is plain TCP; tap the CHECKED checkbox
-    # and verify it flipped (the self-signed one starts unchecked)
+    # TLS checkbox: the demo server is plain TCP.  TAB-walk to the CHECKED
+    # checkbox and press SPACE on it, verified by the checkbox flipping.
     def checked_cb(nodes):
         return [n for n in nodes if n["checkable"] and n["checked"]]
-    tap_node(step, parse_nodes(dump_ui()),
-             lambda n: n["checkable"] and n["checked"], "TLS uncheck",
-             verify_pred=lambda fresh: not checked_cb(fresh))
+    if checked_cb(parse_nodes(dump_ui())):
+        tab_to("رمزگذاری", "TLS checkbox", want_checked=True)
+        adb("shell", "input", "keyevent", "62")  # SPACE toggles
+        time.sleep(1.5)
+        if checked_cb(parse_nodes(dump_ui())):
+            adb("shell", "input", "keyevent", "62")
+            time.sleep(1.5)
+        if checked_cb(parse_nodes(dump_ui())):
+            step.fail("TLS uncheck", "checkbox never went unchecked")
+        step.ok("TLS uncheck", "checkbox is off")
+    else:
+        step.ok("TLS uncheck", "already off")
     # final state for the record
     dump_ui(art_dir, "dump_before_login.xml")
 
-    # submit: tap the login button itself (safer than the default-button ENTER)
-    def login_btn(n):
-        blob = n["desc"] + n["text"]
-        return "ورود" in blob and n["clickable"] and "ایجاد" not in blob
-    tap_node(step, parse_nodes(dump_ui()), login_btn, "login submit")
+    # submit: the login button is the dialog's default button - ENTER
+    # activates it from anywhere (run 11 proved the ENTER path reaches it)
+    adb("shell", "input", "keyevent", "66")  # ENTER
+    time.sleep(1.5)
+    step.ok("login submit", "ENTER on the default button")
     log("credentials submitted; listening to the dialog's own verdict first")
 
     # the dialog says exactly what went wrong - fail fast on its verdict
