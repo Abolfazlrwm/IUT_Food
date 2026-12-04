@@ -193,32 +193,173 @@ def wait_server(step, host, port, deadline_s=120):
     step.fail("server ping", f"no pong from {host}:{port} within {deadline_s}s")
 
 
+# ---------------- a11y-driven drive ---------------------------------------
+#
+# The first drive attempt typed blind: TAB/ENTER choreography with fixed
+# sleeps - and the login dialog took longer than 4s to open on the cold
+# emulator, so every `input text` landed on the launcher and the final
+# ENTER submitted empty fields (the failure screenshot showed the
+# validation message + untouched fields).  The Qt a11y bridge on Android
+# exposes the whole widget tree to `uiautomator dump` (launcher buttons,
+# dialog fields, checkboxes all appear as View$VirtualChild nodes with
+# content-desc), so the drive now reads the real UI state before every
+# tap and verifies every effect.  No blind key events, no fixed sleeps.
+
+import re
+import xml.etree.ElementTree as ET
+
+
+def dump_ui(art_dir=None, name=None, tries=3):
+    """Return the a11y XML as text; uiautomator occasionally fails on a
+    busy UI, so retry.  Optionally archive the dump as evidence."""
+    last = ""
+    for _ in range(tries):
+        adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
+        last = adb("shell", "cat", "/sdcard/ui.xml", check=False)
+        if "hierarchy" in last:
+            break
+        time.sleep(2)
+    if art_dir and name:
+        with open(os.path.join(art_dir, name), "w") as f:
+            f.write(last)
+    return last
+
+
+def parse_nodes(xml):
+    out = []
+    try:
+        for n in ET.fromstring(xml).iter("node"):
+            out.append({
+                "cls": n.get("class") or "",
+                "text": n.get("text") or "",
+                "desc": n.get("content-desc") or "",
+                "bounds": n.get("bounds") or "",
+                "clickable": n.get("clickable") == "true",
+                "focusable": n.get("focusable") == "true",
+                "checkable": n.get("checkable") == "true",
+                "checked": n.get("checked") == "true",
+            })
+    except ET.ParseError:
+        pass  # a partial dump is worse than an empty one
+    return out
+
+
+def center(bounds):
+    m = re.findall(r"\[(\d+),(\d+)\]", bounds)
+    if len(m) != 2:
+        return None
+    (x1, y1), (x2, y2) = (int(v) for v in m[0]), (int(v) for v in m[1])
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def find_field(nodes, needle):
+    """The widest focusable node whose desc/text carries the placeholder."""
+    cand = [n for n in nodes
+            if n["focusable"] and needle in (n["desc"] + " " + n["text"])]
+    if not cand:
+        return None
+    return max(cand, key=lambda n: len(n["bounds"]))
+
+
+def wait_ui(step, pred, what, deadline_s=60, art_dir=None):
+    t0 = time.time()
+    xml = ""
+    while time.time() - t0 < deadline_s:
+        xml = dump_ui(art_dir, f"dump_{what.replace(' ', '_')}.xml")
+        if pred(parse_nodes(xml), xml):
+            step.ok(f"ui:{what}", f"{round(time.time() - t0, 1)}s")
+            return True
+        time.sleep(3)
+    step.fail(f"ui:{what}", f"condition not met within {deadline_s}s")
+    return False
+
+
+def tap_node(step, nodes, pred, what, verify_pred=None, tries=3):
+    """Tap the first node matching pred; optionally verify the effect by
+    re-dumping and applying verify_pred to the fresh node list."""
+    for attempt in range(1, tries + 1):
+        hits = [n for n in nodes if pred(n)]
+        if not hits:
+            time.sleep(2)
+            nodes = parse_nodes(dump_ui())
+            continue
+        c = center(hits[0]["bounds"])
+        if not c:
+            time.sleep(2)
+            nodes = parse_nodes(dump_ui())
+            continue
+        adb("shell", "input", "tap", str(c[0]), str(c[1]))
+        log(f"tapped {what} at {c} (attempt {attempt})")
+        time.sleep(2.5)
+        fresh = parse_nodes(dump_ui())
+        if verify_pred is None or verify_pred(fresh):
+            step.ok(f"tap:{what}", f"at {c}")
+            return True
+    step.fail(f"tap:{what}", "never verified")
+    return False
+
+
 def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
-    # launcher screenshot (app already started by the caller)
     screencap(step, art_dir, "01_launcher.png")
 
-    # launcher -> admin entry: TAB TAB ENTER (userButton -> restaurant -> admin)
-    adb("shell", "input", "keyevent", "61")
-    time.sleep(1)
-    adb("shell", "input", "keyevent", "61")
-    time.sleep(1)
-    adb("shell", "input", "keyevent", "66")
-    time.sleep(4)
+    # launcher -> admin entry: tap the third button, verified by its desc
+    def admin_btn(nodes, _xml=None):
+        return any("پنل مدیریت" in (n["desc"] + n["text"]) and n["clickable"]
+                   for n in nodes)
+    if not wait_ui(step, admin_btn, "launcher ready", 90):
+        screencap(step, art_dir, "02_no_launcher.png")
+        return ""
+    xml = dump_ui(art_dir, "dump_launcher.xml")
+    tap_node(step, parse_nodes(xml),
+             lambda n: "پنل مدیریت" in (n["desc"] + n["text"]) and n["clickable"],
+             "admin entry")
+
+    # the dialog may take a while on the cold emulator - wait for the field
+    def dialog_open(nodes, xml):
+        return any("نام کاربری" in (n["desc"] + n["text"]) for n in nodes)
+    if not wait_ui(step, dialog_open, "login dialog", 90):
+        screencap(step, art_dir, "02_no_dialog.png")
+        return ""
     screencap(step, art_dir, "02_login.png")
 
-    # login dialog: focus starts on the username field
-    adb("shell", "input", "text", "admin")
-    time.sleep(1)
-    adb("shell", "input", "keyevent", "61")      # -> password
-    adb("shell", "input", "text", "admin123")
-    time.sleep(1)
-    adb("shell", "input", "keyevent", "61")      # -> host (127.0.0.1, keep)
-    adb("shell", "input", "keyevent", "61")      # -> port (1234, keep)
-    adb("shell", "input", "keyevent", "61")      # -> TLS checkbox
-    time.sleep(0.5)
-    adb("shell", "input", "keyevent", "62")      # SPACE = uncheck (plain server)
-    time.sleep(1)
-    adb("shell", "input", "keyevent", "66")      # ENTER = default (login) button
+    # username: tap the field, type, verify the text is really there
+    def type_field(needle, text, what):
+        nodes = parse_nodes(dump_ui())
+        field = find_field(nodes, needle)
+        if not field:
+            step.fail(f"type:{what}", f"no focusable field carrying '{needle}'")
+        c = center(field["bounds"])
+        adb("shell", "input", "tap", str(c[0]), str(c[1]))
+        time.sleep(1.5)
+        for attempt in range(3):
+            adb("shell", "input", "text", text)
+            time.sleep(1.5)
+            fresh = dump_ui(art_dir, f"dump_after_{what}.xml")
+            if text in fresh:
+                step.ok(f"type:{what}", f"'{text}' visible in the field")
+                return
+            log(f"attempt {attempt + 1}: '{text}' not visible yet, re-typing")
+        step.fail(f"type:{what}", f"field never showed '{text}'")
+
+    type_field("نام کاربری", "admin", "username")
+    type_field("رمز عبور", "admin123", "password")
+
+    # TLS checkbox: the demo server is plain TCP; tap the CHECKED checkbox
+    # and verify it flipped (the self-signed one starts unchecked)
+    def checked_cb(nodes):
+        return [n for n in nodes if n["checkable"] and n["checked"]]
+    tap_node(step, parse_nodes(dump_ui()),
+             lambda n: n["checkable"] and n["checked"], "TLS uncheck",
+             verify_pred=lambda fresh: not checked_cb(fresh))
+    # final state for the record
+    dump_ui(art_dir, "dump_before_login.xml")
+
+    # submit: tap the login button itself (safer than the default-button ENTER)
+    def login_btn(nodes):
+        return [n for n in nodes
+                if "ورود" in (n["desc"] + n["text"]) and n["clickable"]
+                and "ایجاد" not in (n["desc"] + n["text"])]
+    tap_node(step, parse_nodes(dump_ui()), login_btn, "login submit")
     log("credentials submitted, polling the server audit trail")
 
     # the honest proof: the server saw an admin session open
@@ -233,6 +374,7 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
                         return line.strip()
         time.sleep(3)
     screencap(step, art_dir, "03_failure_state.png")
+    dump_ui(art_dir, "dump_failure.xml")
     step.fail("audit login_ok(admin)",
               f"no admin session in {audit_path} within {audit_deadline_s}s")
 
