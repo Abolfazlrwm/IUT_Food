@@ -312,11 +312,14 @@ def pull_device_db(package, art_dir):
     time.sleep(3)
     adb("wait-for-device", timeout=60)
     ls = adb("shell", "ls", "-la", f"/data/user/0/{package}/files/", check=False)
-    log(f"app files dir: {ls.strip()[:300]}")
-    adb("shell", "cp", f"/data/user/0/{package}/files/iut_food.db",
-        "/sdcard/iut_food_e2e.db", check=False)
-    adb("pull", "/sdcard/iut_food_e2e.db",
-        os.path.join(art_dir, "iut_food_e2e.db"), check=False)
+    log(f"app files dir: {ls.strip()[:600]}")
+    # all three pieces: sqlite keeps fresh commits in the -wal sidecar,
+    # so the main file alone reads as an empty shell ("no such table")
+    for suffix in ("", "-wal", "-shm"):
+        adb("shell", "cp", f"/data/user/0/{package}/files/iut_food.db{suffix}",
+            f"/sdcard/iut_e2e.db{suffix}", check=False)
+        adb("pull", f"/sdcard/iut_e2e.db{suffix}",
+            os.path.join(art_dir, f"iut_food_e2e.db{suffix}"), check=False)
     dbp = os.path.join(art_dir, "iut_food_e2e.db")
     if os.path.exists(dbp) and os.path.getsize(dbp) > 0:
         import sqlite3
@@ -380,12 +383,12 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
     else:
         log("no soft IME found - injecting raw keys anyway")
 
-    # username: tap the field, clear it, type ONCE.  The failure screenshot
-    # of the previous run settled the typing question for good: the field
-    # showed "adminadminadmin" - raw lowercase, exactly what was injected,
-    # once per blind retry.  The injected text lands verbatim; only the
-    # a11y bridge does not mirror field text, so re-typing without the
-    # ability to verify is pure corruption.  One clean pass, no retries.
+    # username: tap the field, type ONCE.  Two failures pinned this down:
+    # run 11 showed "adminadminadmin" (blind retries appending), and once
+    # the retries were gone run 12 showed "dmina" - a straggler backspace
+    # from the 40-key DEL storm landing between the injected letters (the
+    # input pipeline is async across adb commands).  The fields start empty
+    # on a fresh dialog and the text lands verbatim, so: tap, type, done.
     def type_field(needle, text, what):
         nodes = parse_nodes(dump_ui())
         field = find_field(nodes, needle)
@@ -394,10 +397,6 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
         c = center(field["bounds"])
         adb("shell", "input", "tap", str(c[0]), str(c[1]))
         time.sleep(1.5)
-        # cursor to the very end, then delete everything to the left
-        adb("shell", "input", "keyevent", "123")          # MOVE_END
-        adb("shell", "input", "keyevent", *(["67"] * 40)) # 40 backspaces
-        time.sleep(1)
         adb("shell", "input", "text", text)
         time.sleep(1.5)
         fresh = dump_ui(art_dir, f"dump_after_{what}.xml")
