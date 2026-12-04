@@ -285,9 +285,9 @@ def main():
             step.fail("app still alive", "process died after login")
         step.ok("app still alive after login", f"pid {pid2}")
         log("E2E PASS - the Android client logged the admin in against the real server")
-    except AssertionError as exc:
+    except Exception as exc:  # TimeoutExpired, RuntimeError, anything: keep evidence
         result = "fail"
-        log(f"E2E FAILED: {exc}")
+        log(f"E2E FAILED: {type(exc).__name__}: {exc}")
         try:  # keep every scrap of evidence for the red run
             with open(os.path.join(args.artifacts, "logcat-final.txt"), "w") as f:
                 f.write(adb("logcat", "-d", check=False))

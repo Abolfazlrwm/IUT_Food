@@ -381,12 +381,28 @@ jobs:
 
       - name: Boot the emulator (headless, software GL)
         run: |
+          # avdmanager and the emulator disagree about where AVDs live on
+          # the runner image ("Unknown AVD name" after a successful
+          # create) - pin the home both of them search, then verify the
+          # AVD is really there before launching anything.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          export ANDROID_SDK_HOME="$HOME"
+          export ANDROID_USER_HOME="$HOME/.android"
+          mkdir -p "$ANDROID_AVD_HOME"
           AVDMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
           echo no | "$AVDMANAGER" create avd -n iut-e2e \
             -k "system-images;android-30;google_apis;x86_64" -d pixel_4 --force
+          "$ANDROID_HOME/emulator/emulator" -list-avds
+          [ -f "$ANDROID_AVD_HOME/iut-e2e.ini" ] || {
+            echo "AVD ini missing after create" >&2; exit 1; }
           "$ANDROID_HOME/emulator/emulator" -avd iut-e2e -no-window \
             -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot \
             -accel on > emulator.log 2>&1 &
+          sleep 15
+          tail -5 emulator.log
+          pgrep -f "emulator.*iut-e2e" >/dev/null || {
+            echo "emulator died immediately - see emulator.log" >&2; exit 1; }
+          echo "emulator process alive"
 
       - name: Drive the E2E (key events only, audit-trail proof)
         run: |
