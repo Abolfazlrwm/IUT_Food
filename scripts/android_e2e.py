@@ -457,19 +457,21 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
             log(f"type:{what}: a11y does not mirror field text - the typed "
                 f"content is confirmed by the dialog's verdict later")
 
-    # the login attempt, packaged for a second try.  The one known quirk:
-    # the very first typing after the dialog opens tends to lose one
-    # character to the fresh IME connection ("dmina" across runs 12-19),
-    # while every TAB-focused field has typed cleanly since run 11.  So
-    # attempt 1 is allowed to fail locally; attempt 2 re-walks the focus
-    # (a fresh TAB-focus), clears the fields and types again.
+    # The one known quirk: the first typing after the dialog open loses a
+    # character when a uiautomator dump sits between the open and the
+    # typing (Gboard's composing handshake resets) - so the username is
+    # typed IMMEDIATELY, before any dump.  The password and TLS flows TAB
+    # in afterwards and have been loss-free in every run.  The verdict
+    # listener + a second full attempt remain as the safety net.
     def fill_and_submit():
         """Walk, type, uncheck TLS, submit, read the dialog's verdict.
         Returns 'accepted', 'empty', 'rejected' or 'unknown'."""
-        tab_to("نام کاربری", "username")
-        for ch in "admin":
-            adb("shell", "input", "text", ch)
-            time.sleep(0.4)
+        # the dialog's initial focus IS the username field (0 TABs in every
+        # run) and the typing must precede any a11y dump - see the block
+        # comment above fill_and_submit
+        time.sleep(2)
+        adb("shell", "input", "text", "admin")
+        time.sleep(1.5)
         tab_to("رمز عبور", "password")
         for ch in "admin123":
             adb("shell", "input", "text", ch)
