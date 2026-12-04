@@ -322,7 +322,27 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
         return ""
     screencap(step, art_dir, "02_login.png")
 
-    # username: tap the field, type, verify the text is really there
+    # The soft keyboard must be out of the way: Gboard silently applies
+    # auto-capitalization to injected text (the red run typed "admin" and
+    # the dialog answered with its wrong-credentials message - the
+    # empty-credentials message would have shown if nothing had landed).
+    # With the IME disabled, `input text` inserts raw characters.
+    ime_id = ""
+    out = adb("shell", "ime", "list", "short", check=False)
+    for ln in out.splitlines():
+        ln = ln.strip()
+        if ln:
+            ime_id = ln
+            adb("shell", "ime", "disable", ime_id, check=False)
+    if ime_id:
+        step.ok("soft keyboard disabled", ime_id)
+    else:
+        log("no soft IME found - injecting raw keys anyway")
+
+    # username: tap the field, type, verify the text is really there.
+    # The a11y node keeps the placeholder as content-desc and may not
+    # mirror the typed text, so the dump check is advisory here - the
+    # dialog's own verdict after submit is the real one.
     def type_field(needle, text, what):
         nodes = parse_nodes(dump_ui())
         field = find_field(nodes, needle)
@@ -338,8 +358,11 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
             if text in fresh:
                 step.ok(f"type:{what}", f"'{text}' visible in the field")
                 return
-            log(f"attempt {attempt + 1}: '{text}' not visible yet, re-typing")
-        step.fail(f"type:{what}", f"field never showed '{text}'")
+            log(f"attempt {attempt + 1}: '{text}' not visible in the a11y dump "
+                f"(the bridge may not mirror field text - continuing)")
+        # not visible in the dump: the bridge limitation - the dialog's
+        # verdict after submit will say whether the text really landed
+        log(f"type:{what}: proceeding on the dialog's own verdict")
 
     type_field("نام کاربری", "admin", "username")
     type_field("رمز عبور", "admin123", "password")
@@ -359,7 +382,30 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
         blob = n["desc"] + n["text"]
         return "ورود" in blob and n["clickable"] and "ایجاد" not in blob
     tap_node(step, parse_nodes(dump_ui()), login_btn, "login submit")
-    log("credentials submitted, polling the server audit trail")
+    log("credentials submitted; listening to the dialog's own verdict first")
+
+    # the dialog says exactly what went wrong - fail fast on its verdict
+    # instead of burning the audit deadline on a locally-rejected login
+    verdict_t0 = time.time()
+    local_reject = ""
+    while time.time() - verdict_t0 < 25:
+        xml = dump_ui()
+        if "ورود ناموفق بود" in xml:
+            local_reject = "credentials rejected locally (the keyboard likely " \
+                           "transformed the injected text)"
+            break
+        if "وارد کنید" in xml:
+            local_reject = "fields empty after typing (the injection never landed)"
+            break
+        if "نام کاربری" not in xml:
+            # the dialog is gone - accepted; the server session is opening
+            step.ok("dialog accepted", "local login passed, server session opening")
+            break
+        time.sleep(3)
+    if local_reject:
+        screencap(step, art_dir, "03_failure_state.png")
+        dump_ui(art_dir, "dump_failure.xml")
+        step.fail("local login", local_reject)
 
     # the honest proof: the server saw an admin session open
     t0 = time.time()
