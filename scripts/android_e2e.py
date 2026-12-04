@@ -236,6 +236,7 @@ def parse_nodes(xml):
                 "bounds": n.get("bounds") or "",
                 "clickable": n.get("clickable") == "true",
                 "focusable": n.get("focusable") == "true",
+                "focused": n.get("focused") == "true",
                 "checkable": n.get("checkable") == "true",
                 "checked": n.get("checked") == "true",
             })
