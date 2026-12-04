@@ -361,27 +361,13 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
         return ""
     screencap(step, art_dir, "02_login.png")
 
-    # The soft keyboard must be out of the way: Gboard silently applies
-    # auto-capitalization to injected text (the red run typed "admin" and
-    # the dialog answered with its wrong-credentials message - the
-    # empty-credentials message would have shown if nothing had landed).
-    # With the IME disabled, `input text` inserts raw characters.
-    ime_ids = []
-    out = adb("shell", "ime", "list", "short", check=False)
-    for ln in out.splitlines():
-        ln = ln.strip()
-        # only real ids look like pkg/Class or at least pkg.something -
-        # the image also prints flag lines such as allowsPlaybackCapture=true
-        if ln and "=" not in ln and ("/" in ln or "." in ln):
-            ime_ids.append(ln)
-            res = adb("shell", "ime", "disable", ln, check=False)
-            log(f"ime disable {ln}: {res.strip()[:200]}")
-    if ime_ids:
-        step.ok("soft keyboard disabled", ", ".join(ime_ids))
-        left = adb("shell", "ime", "list", "short", check=False)
-        log(f"imes still enabled after disable: {left.strip() or '(none)'}")
-    else:
-        log("no soft IME found - injecting raw keys anyway")
+    # Gboard stays ACTIVE: the run with the IME disabled lost the first
+    # character of the first injected stream ("dmina"), while the earlier
+    # run that typed with the IME running landed its text verbatim.  The
+    # initial "Gboard rewrites injected text" suspicion was wrong - that
+    # corruption was the driver's own blind retries appending.  What the
+    # focus tap does cost is one injected event, so a sacrificial char is
+    # typed and undone before the real payload (see type_field below).
 
     # username: tap the field, sacrifice one event, then type.  Three runs
     # pinned the pattern down: exactly ONE injected event after the focus
