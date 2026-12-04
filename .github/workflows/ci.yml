@@ -367,11 +367,23 @@ jobs:
           cmake -B build-android -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$QT_ROOT_DIR/lib/cmake/Qt6/qt.toolchain.cmake" \
             -DANDROID_ABI=x86_64 -DQT_ANDROID_BUILD_ALL_ABIS=OFF
-          cmake --build build-android -j"$(nproc)" --target apk || {
+          # androiddeployqt drives gradle, gradle fetches build deps from
+          # Maven Central - and Maven hands out transient 429s.  Retry the
+          # build before falling back; gradle caches what it already got.
+          BUILD_OK=""
+          for i in 1 2 3; do
+            if cmake --build build-android -j"$(nproc)" --target apk; then
+              BUILD_OK=1
+              break
+            fi
+            echo "apk build attempt $i failed (maven/gradle transient?) - retrying"
+            sleep 20
+          done
+          if [ -z "$BUILD_OK" ]; then
             SETTINGS="$(ls build-android/android-*deployment-settings.json 2>/dev/null | head -1)"
             "$QT_ROOT_DIR/bin/androiddeployqt" --input "$SETTINGS" \
               --output build-android/android-build --apk build-android/client-e2e.apk
-          }
+          fi
           APK="$(ls build-android/android-build/build/outputs/apk/debug/*.apk 2>/dev/null | head -1)"
           [ -n "$APK" ] || APK="$(find build-android -name '*.apk' 2>/dev/null | head -1)"
           [ -n "$APK" ] || { echo "no APK produced"; exit 1; }
