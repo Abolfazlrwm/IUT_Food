@@ -380,10 +380,12 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
     else:
         log("no soft IME found - injecting raw keys anyway")
 
-    # username: tap the field, type, verify the text is really there.
-    # The a11y node keeps the placeholder as content-desc and may not
-    # mirror the typed text, so the dump check is advisory here - the
-    # dialog's own verdict after submit is the real one.
+    # username: tap the field, clear it, type ONCE.  The failure screenshot
+    # of the previous run settled the typing question for good: the field
+    # showed "adminadminadmin" - raw lowercase, exactly what was injected,
+    # once per blind retry.  The injected text lands verbatim; only the
+    # a11y bridge does not mirror field text, so re-typing without the
+    # ability to verify is pure corruption.  One clean pass, no retries.
     def type_field(needle, text, what):
         nodes = parse_nodes(dump_ui())
         field = find_field(nodes, needle)
@@ -392,21 +394,23 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
         c = center(field["bounds"])
         adb("shell", "input", "tap", str(c[0]), str(c[1]))
         time.sleep(1.5)
-        for attempt in range(3):
-            adb("shell", "input", "text", text)
-            time.sleep(1.5)
-            fresh = dump_ui(art_dir, f"dump_after_{what}.xml")
-            # honest check: the FIELD node's own text, not the whole xml -
-            # the hint label carries the same words (account sample: admin / admin123)
-            fnodes = [n for n in parse_nodes(fresh)
-                      if n["focusable"] and needle in (n["desc"] + " " + n["text"])]
-            if fnodes and text in fnodes[0]["text"]:
-                step.ok(f"type:{what}", f"field node now holds '{text}'")
-                return
-            log(f"attempt {attempt + 1}: field node text not mirrored "
-                f"(a11y keeps the placeholder in desc) - continuing on the "
-                f"dialog's verdict")
-        log(f"type:{what}: proceeding on the dialog's own verdict")
+        # cursor to the very end, then delete everything to the left
+        adb("shell", "input", "keyevent", "123")          # MOVE_END
+        adb("shell", "input", "keyevent", *(["67"] * 40)) # 40 backspaces
+        time.sleep(1)
+        adb("shell", "input", "text", text)
+        time.sleep(1.5)
+        fresh = dump_ui(art_dir, f"dump_after_{what}.xml")
+        # honest check: the FIELD node's own text - the hint label carries
+        # the same words (account sample: admin / admin123) and must not
+        # count as proof; the bridge may simply not mirror field text
+        fnodes = [n for n in parse_nodes(fresh)
+                  if n["focusable"] and needle in (n["desc"] + " " + n["text"])]
+        if fnodes and text in fnodes[0]["text"]:
+            step.ok(f"type:{what}", f"field node holds '{text}'")
+        else:
+            log(f"type:{what}: a11y does not mirror field text - the typed "
+                f"content is confirmed by the dialog's verdict later")
 
     type_field("نام کاربری", "admin", "username")
     type_field("رمز عبور", "admin123", "password")
