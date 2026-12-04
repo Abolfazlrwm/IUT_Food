@@ -595,6 +595,12 @@ def main():
         wait_server(step, args.server_host, args.server_port)
         wait_boot(step)
 
+        # go root FIRST: adb root restarts adbd, and an adbd restart wipes
+        # every adb reverse mapping - the run 21 server log showed the app
+        # never reaching the server because the relay had been dropped by
+        # the root call that came after the reverse.  Root now, then map.
+        pull_device_db(args.package, args.artifacts)
+
         # the device's 127.0.0.1:1234 becomes the host's 1234 - the client's
         # pre-filled default host then points at the real server
         adb("reverse", "tcp:1234", "tcp:1234")
@@ -632,7 +638,19 @@ def main():
 
         # seeding ground truth before any typing happens: if the on-device
         # users table is empty, the injected credentials can never be right
-        users = pull_device_db(args.package, args.artifacts)
+        # (the pull itself already happened above - this is the verdict)
+        users = None
+        dbp = os.path.join(args.artifacts, "iut_food_e2e.db")
+        if os.path.exists(dbp) and os.path.getsize(dbp) > 0:
+            import sqlite3
+            try:
+                con = sqlite3.connect(dbp)
+                users = con.execute(
+                    "SELECT username, role, is_active, is_approved FROM users"
+                ).fetchall()
+                con.close()
+            except sqlite3.Error:
+                pass
         if users is not None and not users:
             screencap(step, args.artifacts, "00_empty_users.png")
             step.fail("demo seeding", "the on-device users table is EMPTY - "
