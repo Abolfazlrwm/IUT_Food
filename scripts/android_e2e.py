@@ -383,12 +383,12 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
     else:
         log("no soft IME found - injecting raw keys anyway")
 
-    # username: tap the field, type ONCE.  Two failures pinned this down:
-    # run 11 showed "adminadminadmin" (blind retries appending), and once
-    # the retries were gone run 12 showed "dmina" - a straggler backspace
-    # from the 40-key DEL storm landing between the injected letters (the
-    # input pipeline is async across adb commands).  The fields start empty
-    # on a fresh dialog and the text lands verbatim, so: tap, type, done.
+    # username: tap the field, sacrifice one event, then type.  Three runs
+    # pinned the pattern down: exactly ONE injected event after the focus
+    # tap vanishes ("dmina" = admin minus its first letter, with and
+    # without a DEL storm around it - the focus transition eats the first
+    # keystroke).  So: dummy char first (it is the one that dies), one DEL
+    # to undo it if it survives, then the real payload.
     def type_field(needle, text, what):
         nodes = parse_nodes(dump_ui())
         field = find_field(nodes, needle)
@@ -397,6 +397,10 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
         c = center(field["bounds"])
         adb("shell", "input", "tap", str(c[0]), str(c[1]))
         time.sleep(1.5)
+        adb("shell", "input", "text", "0")   # the sacrificial first event
+        time.sleep(1)
+        adb("shell", "input", "keyevent", "67")  # DEL - undoes it if it landed
+        time.sleep(1)
         adb("shell", "input", "text", text)
         time.sleep(1.5)
         fresh = dump_ui(art_dir, f"dump_after_{what}.xml")
