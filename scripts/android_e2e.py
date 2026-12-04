@@ -304,9 +304,17 @@ def tap_node(step, nodes, pred, what, verify_pred=None, tries=3):
 
 def probe_reverse_path(art_dir):
     """Prove the adb reverse mapping end to end: a real ping typed into
-    toybox nc ON the device, through the reverse, against the host server.
-    A pong here means the path the app will take is alive."""
-    cmd = 'printf \'%s\\n\' \'{"command":"ping"}\' | toybox nc 127.0.0.1 1234'
+    nc ON the device, through the reverse, against the host server.
+    Returns True on pong, False when there is no nc or no pong."""
+    has_nc = subprocess.run([ADB, "shell", "command", "-v", "nc"],
+                            capture_output=True, text=True, timeout=15)
+    if not has_nc.stdout.strip():
+        log("no nc on the device - the reverse relay stays unproven until "
+            "the app itself connects")
+        with open(os.path.join(art_dir, "reverse_probe.txt"), "w") as f:
+            f.write("nc not available on device\n")
+        return False
+    cmd = 'printf \'%s\\n\' \'{"command":"ping"}\' | nc 127.0.0.1 1234'
     r = subprocess.run([ADB, "shell", cmd], capture_output=True, text=True,
                        timeout=25)
     out = (r.stdout or r.stderr).strip()
@@ -429,8 +437,14 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
 
     def type_field(needle, text, what):
         tab_to(needle, what)
-        adb("shell", "input", "text", text)
-        time.sleep(1.5)
+        # one character per adb command, pipeline drains between them -
+        # run 18 proved that separate multi-char commands can interleave
+        # their async injections ("nadmmi"), so we serialize at the char
+        # level
+        for ch in text:
+            adb("shell", "input", "text", ch)
+            time.sleep(0.45)
+        time.sleep(1.2)
         fresh = dump_ui(art_dir, f"dump_after_{what}.xml")
         # honest check: the FIELD node's own text - the hint label carries
         # the same words (account sample: admin / admin123) and must not
