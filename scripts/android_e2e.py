@@ -457,54 +457,76 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
             log(f"type:{what}: a11y does not mirror field text - the typed "
                 f"content is confirmed by the dialog's verdict later")
 
-    type_field("نام کاربری", "admin", "username")
-    type_field("رمز عبور", "admin123", "password")
-
-    # TLS checkbox: the demo server is plain TCP.  TAB-walk to the CHECKED
-    # checkbox and press SPACE on it, verified by the checkbox flipping.
-    def checked_cb(nodes):
-        return [n for n in nodes if n["checkable"] and n["checked"]]
-    if checked_cb(parse_nodes(dump_ui())):
-        tab_to("رمزگذاری", "TLS checkbox", want_checked=True)
-        adb("shell", "input", "keyevent", "62")  # SPACE toggles
-        time.sleep(1.5)
+    # the login attempt, packaged for a second try.  The one known quirk:
+    # the very first typing after the dialog opens tends to lose one
+    # character to the fresh IME connection ("dmina" across runs 12-19),
+    # while every TAB-focused field has typed cleanly since run 11.  So
+    # attempt 1 is allowed to fail locally; attempt 2 re-walks the focus
+    # (a fresh TAB-focus), clears the fields and types again.
+    def fill_and_submit():
+        """Walk, type, uncheck TLS, submit, read the dialog's verdict.
+        Returns 'accepted', 'empty', 'rejected' or 'unknown'."""
+        tab_to("نام کاربری", "username")
+        for ch in "admin":
+            adb("shell", "input", "text", ch)
+            time.sleep(0.4)
+        tab_to("رمز عبور", "password")
+        for ch in "admin123":
+            adb("shell", "input", "text", ch)
+            time.sleep(0.4)
+        # TLS checkbox: the demo server is plain TCP.  TAB-walk to the
+        # CHECKED checkbox and press SPACE on it, verified by the flip.
+        def checked_cb(nodes):
+            return [n for n in nodes if n["checkable"] and n["checked"]]
         if checked_cb(parse_nodes(dump_ui())):
-            adb("shell", "input", "keyevent", "62")
+            tab_to("رمزگذاری", "TLS checkbox", want_checked=True)
+            adb("shell", "input", "keyevent", "62")  # SPACE toggles
             time.sleep(1.5)
-        if checked_cb(parse_nodes(dump_ui())):
-            step.fail("TLS uncheck", "checkbox never went unchecked")
-        step.ok("TLS uncheck", "checkbox is off")
-    else:
-        step.ok("TLS uncheck", "already off")
-    # final state for the record
-    dump_ui(art_dir, "dump_before_login.xml")
+            if checked_cb(parse_nodes(dump_ui())):
+                adb("shell", "input", "keyevent", "62")
+                time.sleep(1.5)
+            if checked_cb(parse_nodes(dump_ui())):
+                step.fail("TLS uncheck", "checkbox never went unchecked")
+            step.ok("TLS uncheck", "checkbox is off")
+        else:
+            step.ok("TLS uncheck", "already off")
+        dump_ui(art_dir, "dump_before_login.xml")
+        adb("shell", "input", "keyevent", "66")  # ENTER = default button
+        time.sleep(1.5)
+        step.ok("login submit", "ENTER on the default button")
+        # the dialog says exactly what went wrong - listen to its verdict
+        v_t0 = time.time()
+        while time.time() - v_t0 < 25:
+            xml = dump_ui()
+            if "ورود ناموفق بود" in xml:
+                return "rejected"
+            if "وارد کنید" in xml:
+                return "empty"
+            if "نام کاربری" not in xml:
+                # the dialog is gone - accepted; the server session opens
+                step.ok("dialog accepted", "local login passed, session opening")
+                return "accepted"
+            time.sleep(3)
+        return "unknown"
 
-    # submit: the login button is the dialog's default button - ENTER
-    # activates it from anywhere (run 11 proved the ENTER path reaches it)
-    adb("shell", "input", "keyevent", "66")  # ENTER
-    time.sleep(1.5)
-    step.ok("login submit", "ENTER on the default button")
-    log("credentials submitted; listening to the dialog's own verdict first")
+    def clear_field(needle, what):
+        """TAB-focus selects the content (Qt desktop semantics) - DEL it
+        away with single, spaced backspaces (no storm: separate commands
+        arrive in order when given drain gaps)."""
+        tab_to(needle, what)
+        for _ in range(12):
+            adb("shell", "input", "keyevent", "67")
+            time.sleep(0.3)
 
-    # the dialog says exactly what went wrong - fail fast on its verdict
-    # instead of burning the audit deadline on a locally-rejected login
-    verdict_t0 = time.time()
-    local_reject = ""
-    while time.time() - verdict_t0 < 25:
-        xml = dump_ui()
-        if "ورود ناموفق بود" in xml:
-            local_reject = "credentials rejected locally (the keyboard likely " \
-                           "transformed the injected text)"
-            break
-        if "وارد کنید" in xml:
-            local_reject = "fields empty after typing (the injection never landed)"
-            break
-        if "نام کاربری" not in xml:
-            # the dialog is gone - accepted; the server session is opening
-            step.ok("dialog accepted", "local login passed, server session opening")
-            break
-        time.sleep(3)
-    if local_reject:
+    verdict = fill_and_submit()
+    if verdict != "accepted":
+        log(f"first attempt verdict: {verdict} - recovering with a clean "
+            f"TAB-focused retype (the initial-focus typing loses one char "
+            f"to the fresh IME connection)")
+        screencap(step, art_dir, "03_first_attempt.png")
+        clear_field("نام کاربری", "username")
+        verdict = fill_and_submit()
+    if verdict != "accepted":
         screencap(step, art_dir, "03_failure_state.png")
         dump_ui(art_dir, "dump_failure.xml")
         users = pull_device_db(package, art_dir)
@@ -516,7 +538,9 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
                       "the on-device users table is EMPTY - demo seeding "
                       "failed on Android; the injected text never got a "
                       "chance to be right")
-        step.fail("local login", local_reject)
+        step.fail("local login",
+                  f"both attempts rejected locally (final verdict: {verdict}) "
+                  f"- see the failure screenshot for the exact field contents")
 
     # the honest proof: the server saw an admin session open
     t0 = time.time()
