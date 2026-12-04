@@ -45,8 +45,8 @@ void LoginDialog::buildUi()
     // typed - we never persist those).  The Android emulator E2E leans on
     // the same prefill: injected keystrokes race the fresh IME connection,
     // so the less the driver must type the better.
-    m_usernameEdit = new QLineEdit(
-        QSettings().value(QStringLiteral("login/last_username")).toString());
+    m_usernameEdit =
+        new QLineEdit(QSettings().value(QStringLiteral("login/last_username")).toString());
     m_usernameEdit->setPlaceholderText(QStringLiteral("نام کاربری"));
     m_passwordEdit = new QLineEdit;
     m_passwordEdit->setPlaceholderText(QStringLiteral("رمز عبور"));
