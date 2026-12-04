@@ -40,7 +40,13 @@ void LoginDialog::buildUi()
 
     auto *form = new QFormLayout;
     form->setSpacing(10);
-    m_usernameEdit = new QLineEdit;
+    // Remember the last successful login's username: the field a person
+    // retypes every single day should already be there (the password stays
+    // typed - we never persist those).  The Android emulator E2E leans on
+    // the same prefill: injected keystrokes race the fresh IME connection,
+    // so the less the driver must type the better.
+    m_usernameEdit = new QLineEdit(
+        QSettings().value(QStringLiteral("login/last_username")).toString());
     m_usernameEdit->setPlaceholderText(QStringLiteral("نام کاربری"));
     m_passwordEdit = new QLineEdit;
     m_passwordEdit->setPlaceholderText(QStringLiteral("رمز عبور"));
@@ -157,6 +163,9 @@ void LoginDialog::onLoginClicked()
         m_messageLabel->setText(QStringLiteral("این حساب برای این بخش نیست."));
         return;
     }
+
+    // remember this login's username for the next launch (above)
+    QSettings().setValue(QStringLiteral("login/last_username"), username);
 
     // Open the authenticated server session for this role as well: the
     // TCP answer carries the session token every later request needs.

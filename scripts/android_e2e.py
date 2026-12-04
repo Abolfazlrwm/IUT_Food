@@ -478,19 +478,21 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
     def audit_ok():
         return globals()['audit_ok'](audit_path)
 
-    def fill_and_submit():
+    def fill_and_submit(fill_username=True, fill_password=True):
         """Walk, type, uncheck TLS, submit, read the dialog's verdict.
         Returns 'accepted', 'empty', 'rejected' or 'unknown'."""
-        # the dialog's initial focus IS the username field (0 TABs in every
-        # run) and the typing must precede any a11y dump - see the block
-        # comment above fill_and_submit
-        time.sleep(2)
-        adb("shell", "input", "text", "admin")
-        time.sleep(1.5)
+        if fill_username:
+            # the dialog's initial focus IS the username field (0 TABs in
+            # every run) and the typing must precede any a11y dump - see
+            # the block comment above fill_and_submit
+            time.sleep(2)
+            adb("shell", "input", "text", "admin")
+            time.sleep(1.5)
         tab_to("رمز عبور", "password")
-        for ch in "admin123":
-            adb("shell", "input", "text", ch)
-            time.sleep(0.4)
+        if fill_password:
+            for ch in "admin123":
+                adb("shell", "input", "text", ch)
+                time.sleep(0.4)
         # TLS checkbox: the demo server is plain TCP.  TAB-walk to the
         # CHECKED checkbox and press SPACE on it, verified by the flip.
         def checked_cb(nodes):
@@ -558,12 +560,47 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
             screencap(step, art_dir, "03_admin_panel.png")
             log("first attempt had actually succeeded - the audit proves it")
             return ok
-        log(f"first attempt verdict: {verdict} - recovering with a clean "
-            f"TAB-focused retype (the initial-focus typing loses one char "
-            f"to the fresh IME connection)")
+
+        # recovery: restart the app with a pre-seeded settings file.  The
+        # dialog remembers the last successful username (logindialog.cpp
+        # reads login/last_username) - with the ini in place the username
+        # field prefills itself and the driver only types the password,
+        # whose TAB-focused injection has been clean in every run.  Two
+        # candidate ini paths, because Qt's Android QSettings location is
+        # version-dependent.
+        log(f"first attempt verdict: {verdict} - restarting the app with a "
+            f"pre-seeded login/last_username ini")
         screencap(step, art_dir, "03_first_attempt.png")
-        clear_field("نام کاربری", "username")
-        verdict = fill_and_submit()
+        adb("shell", "am", "force-stop", package, check=False)
+        time.sleep(2)
+        ini = "[connection]\nhost=127.0.0.1\nport=1234\ntls=false\n" \
+              "tlsTrust=false\n\n[login]\nlast_username=admin\n"
+        for base in ("files/settings", "files"):
+            adb("shell", "mkdir", "-p", f"/data/user/0/{package}/{base}/IUT",
+                check=False)
+            r = adb("shell", f"printf '{ini}' > "
+                    f"'/data/user/0/{package}/{base}/IUT/IUT-Food.ini'",
+                    check=False)
+            log(f"ini write {base}: {(r or '').strip()[:80]}")
+        found = adb("shell", "find", f"/data/user/0/{package}", "-name",
+                    "*.ini", check=False)
+        log(f"ini files on device now: {found.strip()[:300]}")
+        adb("shell", "monkey", "-p", package, "1", check=False)
+        time.sleep(20)
+        pid = adb("shell", "pidof", package, check=False).strip()
+        if not pid:
+            screencap(step, art_dir, "03_relaunch_crash.png")
+            step.fail("app relaunch", "process died after the restart")
+        step.ok("app relaunched", f"pid {pid}")
+
+        # attempt 2: username comes from the prefill - only the password
+        verdict = fill_and_submit(fill_username=False, fill_password=True)
+        if verdict == "empty":
+            # the ini path was wrong and the username field is empty -
+            # fall back to typing it at the initial focus, leaving the
+            # already-correct password untouched
+            log("prefill did not take - typing the username at initial focus")
+            verdict = fill_and_submit(fill_username=True, fill_password=False)
     if verdict != "accepted":
         screencap(step, art_dir, "03_failure_state.png")
         dump_ui(art_dir, "dump_failure.xml")
