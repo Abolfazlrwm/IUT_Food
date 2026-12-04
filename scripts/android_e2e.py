@@ -349,6 +349,18 @@ def server_evidence(art_dir):
             with open(os.path.join(art_dir, "apk_permissions.txt"), "w") as f:
                 f.write((r.stdout or "") + (r.stderr or ""))
 
+def audit_ok(path=None):
+    """The server's own verdict: a login_ok for admin in the audit trail,
+    or None when it has not landed (yet)."""
+    if not path or not os.path.exists(path):
+        return None
+    with open(path, "r", errors="replace") as f:
+        for line in f:
+            if '"login_ok"' in line and '"admin"' in line:
+                return line.strip()
+    return None
+
+
 def pull_device_db(package, art_dir):
     """Pull the app's own sqlite database and dump its users table.
 
@@ -463,6 +475,9 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
     # typed IMMEDIATELY, before any dump.  The password and TLS flows TAB
     # in afterwards and have been loss-free in every run.  The verdict
     # listener + a second full attempt remain as the safety net.
+    def audit_ok():
+        return globals()['audit_ok'](audit_path)
+
     def fill_and_submit():
         """Walk, type, uncheck TLS, submit, read the dialog's verdict.
         Returns 'accepted', 'empty', 'rejected' or 'unknown'."""
@@ -499,6 +514,12 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
         # the dialog says exactly what went wrong - listen to its verdict
         v_t0 = time.time()
         while time.time() - v_t0 < 25:
+            # the audit outranks the pixels: a server-side login_ok is the
+            # success proof, even mid-dialog-closing dump churn
+            ok = audit_ok()
+            if ok:
+                step.ok("dialog accepted", "audit already carries the login")
+                return "accepted"
             xml = dump_ui()
             if "ورود ناموفق بود" in xml:
                 return "rejected"
@@ -509,6 +530,13 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
                 step.ok("dialog accepted", "local login passed, session opening")
                 return "accepted"
             time.sleep(3)
+        # 25s of ambiguous pixels: the audit decides (the dialog may have
+        # closed while the dumps were churning)
+        ok = audit_ok()
+        if ok:
+            step.ok("dialog accepted", "audit carries the login despite the "
+                    "ambiguous screen state")
+            return "accepted"
         return "unknown"
 
     def clear_field(needle, what):
@@ -522,6 +550,14 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
 
     verdict = fill_and_submit()
     if verdict != "accepted":
+        # the audit outranks everything: if the server already logged the
+        # admin session, the first attempt DID succeed (the screen state
+        # was just ambiguous) - jump straight to the success path
+        ok = audit_ok()
+        if ok:
+            screencap(step, art_dir, "03_admin_panel.png")
+            log("first attempt had actually succeeded - the audit proves it")
+            return ok
         log(f"first attempt verdict: {verdict} - recovering with a clean "
             f"TAB-focused retype (the initial-focus typing loses one char "
             f"to the fresh IME connection)")
