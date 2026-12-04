@@ -318,6 +318,12 @@ jobs:
         run: |
           [ -e /dev/kvm ] && ls -l /dev/kvm || {
             echo "/dev/kvm missing on this runner" >&2; exit 1; }
+          # The ubuntu-24.04 runner image ships /dev/kvm root:kvm 0660 but
+          # does not put the runner user into the kvm group - the emulator
+          # dies with "ProbeKVM: This user doesn't have permissions".
+          # Passwordless sudo is available; open the device node up.
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
 
       - name: Prepare the Android SDK (NDK r26 + platform 34 + emulator image)
         run: |
@@ -368,7 +374,23 @@ jobs:
           APK="$(ls build-android/android-build/build/outputs/apk/debug/*.apk 2>/dev/null | head -1)"
           [ -n "$APK" ] || APK="$(find build-android -name '*.apk' 2>/dev/null | head -1)"
           [ -n "$APK" ] || { echo "no APK produced"; exit 1; }
-          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+          # The Release-mode apk target lands in outputs/apk/release as an
+          # UNSIGNED apk - adb install refuses it.  The emulator only needs
+          # a debug signature, which also allows run-as for debugging.
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          KS="$HOME/.android/debug.keystore"
+          if [ ! -f "$KS" ]; then
+            mkdir -p "$HOME/.android"
+            keytool -genkeypair -keystore "$KS" -storepass android -keypass android \
+              -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" \
+              -keyalg RSA -keysize 2048 -validity 10000
+          fi
+          SIGNED="$PWD/client-e2e-signed.apk"
+          "$BT/apksigner" sign --ks "$KS" --ks-key-alias androiddebugkey \
+            --ks-pass pass:android --key-pass pass:android \
+            --out "$SIGNED" "$APK"
+          "$BT/apksigner" verify "$SIGNED"
+          echo "APK_PATH=$SIGNED" >> "$GITHUB_ENV"
 
       - name: Start the real server (published image, audit trail on)
         run: |
