@@ -327,17 +327,29 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
     # the dialog answered with its wrong-credentials message - the
     # empty-credentials message would have shown if nothing had landed).
     # With the IME disabled, `input text` inserts raw characters.
-    ime_id = ""
+    ime_ids = []
     out = adb("shell", "ime", "list", "short", check=False)
     for ln in out.splitlines():
         ln = ln.strip()
-        if ln:
-            ime_id = ln
-            adb("shell", "ime", "disable", ime_id, check=False)
-    if ime_id:
-        step.ok("soft keyboard disabled", ime_id)
+        # only real ids look like pkg/Class or at least pkg.something -
+        # the image also prints flag lines such as allowsPlaybackCapture=true
+        if ln and "=" not in ln and ("/" in ln or "." in ln):
+            ime_ids.append(ln)
+            res = adb("shell", "ime", "disable", ln, check=False)
+            log(f"ime disable {ln}: {res.strip()[:80]}")
+    if ime_ids:
+        step.ok("soft keyboard disabled", ", ".join(ime_ids))
     else:
         log("no soft IME found - injecting raw keys anyway")
+
+    # ground truth in case the login gets rejected locally: the app's own
+    # sqlite database.  The APK is debug-signed, so run-as can reach it.
+    def pull_device_db():
+        adb("shell", "run-as", package, "ls", "-la", "files/", check=False)
+        adb("shell", "run-as", package, "cp", "files/iut_food.db",
+            "/sdcard/iut_food_e2e.db", check=False)
+        adb("pull", "/sdcard/iut_food_e2e.db",
+            os.path.join(art_dir, "iut_food_e2e.db"), check=False)
 
     # username: tap the field, type, verify the text is really there.
     # The a11y node keeps the placeholder as content-desc and may not
@@ -355,13 +367,16 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
             adb("shell", "input", "text", text)
             time.sleep(1.5)
             fresh = dump_ui(art_dir, f"dump_after_{what}.xml")
-            if text in fresh:
-                step.ok(f"type:{what}", f"'{text}' visible in the field")
+            # honest check: the FIELD node's own text, not the whole xml -
+            # the hint label carries the same words (account sample: admin / admin123)
+            fnodes = [n for n in parse_nodes(fresh)
+                      if n["focusable"] and needle in (n["desc"] + " " + n["text"])]
+            if fnodes and text in fnodes[0]["text"]:
+                step.ok(f"type:{what}", f"field node now holds '{text}'")
                 return
-            log(f"attempt {attempt + 1}: '{text}' not visible in the a11y dump "
-                f"(the bridge may not mirror field text - continuing)")
-        # not visible in the dump: the bridge limitation - the dialog's
-        # verdict after submit will say whether the text really landed
+            log(f"attempt {attempt + 1}: field node text not mirrored "
+                f"(a11y keeps the placeholder in desc) - continuing on the "
+                f"dialog's verdict")
         log(f"type:{what}: proceeding on the dialog's own verdict")
 
     type_field("نام کاربری", "admin", "username")
@@ -405,6 +420,24 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
     if local_reject:
         screencap(step, art_dir, "03_failure_state.png")
         dump_ui(art_dir, "dump_failure.xml")
+        pull_device_db()
+        # the decisive fork: an empty users table means the on-device demo
+        # seeding failed - a product bug.  A populated table points at the
+        # injected text being transformed en route.
+        dbp = os.path.join(art_dir, "iut_food_e2e.db")
+        if os.path.exists(dbp) and os.path.getsize(dbp) > 0:
+            import sqlite3
+            try:
+                con = sqlite3.connect(dbp)
+                users = con.execute(
+                    "SELECT username, role, is_active, is_approved FROM users"
+                ).fetchall()
+                log(f"on-device users table: {users}")
+                con.close()
+            except sqlite3.Error as exc:
+                log(f"could not read the pulled db: {exc}")
+        else:
+            log("the on-device database could not be pulled (run-as?)")
         step.fail("local login", local_reject)
 
     # the honest proof: the server saw an admin session open
