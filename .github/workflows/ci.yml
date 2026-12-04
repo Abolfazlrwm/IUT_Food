@@ -299,3 +299,108 @@ jobs:
           name: benchmark-results
           path: benchmark-results.json
           if-no-files-found: error
+
+  android-e2e:
+    name: Android emulator E2E (client on device)
+    # The one proof the unit tests and the wire-level smoke test cannot
+    # give: the shipped client sources actually boot, render and speak
+    # the protocol from inside a real Android system.  The APK here is
+    # the x86_64 cross-build of the same sources the release arm64 APK
+    # packages - it runs natively on the x86_64 emulator (no ARM
+    # translation), on the same Qt 6.6 Android kit as the release.
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: KVM sanity (the emulator refuses to boot without it)
+        run: |
+          [ -e /dev/kvm ] && ls -l /dev/kvm || {
+            echo "/dev/kvm missing on this runner" >&2; exit 1; }
+
+      - name: Prepare the Android SDK (NDK r26 + platform 34 + emulator image)
+        run: |
+          SDKMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMGR" ] || SDKMGR="$(command -v sdkmanager || true)"
+          NDK_DIR="$ANDROID_HOME/ndk/26.3.11579264"
+          if [ ! -d "$NDK_DIR" ]; then
+            yes | "$SDKMGR" --licenses >/dev/null || true
+            "$SDKMGR" --install "ndk;26.3.11579264"
+          fi
+          echo "ANDROID_NDK_ROOT=$NDK_DIR" >> "$GITHUB_ENV"
+          # Same android-34 ceiling as the release APK (see release.yml:
+          # androiddeployqt builds against the HIGHEST installed platform
+          # and the runner's newer platform jars break its aapt2).
+          for p in "$ANDROID_HOME"/platforms/android-3[5-9]* \
+                   "$ANDROID_HOME"/platforms/android-4[0-9]* \
+                   "$ANDROID_HOME"/platforms/android-3[0-9]-ext*; do
+            [ -e "$p" ] && rm -rf "$p"
+          done
+          if [ ! -d "$ANDROID_HOME/platforms/android-34" ]; then
+            "$SDKMGR" --install "platforms;android-34"
+          fi
+          if [ ! -d "$ANDROID_HOME/system-images/android-30/google_apis/x86_64" ]; then
+            yes | "$SDKMGR" --licenses >/dev/null || true
+            "$SDKMGR" --install "system-images;android-30;google_apis;x86_64"
+          fi
+
+      - name: Install Qt 6.6 for Android (x86_64)
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: "6.6.3"
+          host: linux
+          target: android
+          arch: android_x86_64
+          modules: qtcharts qtimageformats qtmultimedia
+          cache: true
+
+      - name: Build the client APK (x86_64, same sources as the release arm64 APK)
+        run: |
+          cmake -B build-android -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$QT_ROOT_DIR/lib/cmake/Qt6/qt.toolchain.cmake" \
+            -DANDROID_ABI=x86_64 -DQT_ANDROID_BUILD_ALL_ABIS=OFF
+          cmake --build build-android -j"$(nproc)" --target apk || {
+            SETTINGS="$(ls build-android/android-*deployment-settings.json 2>/dev/null | head -1)"
+            "$QT_ROOT_DIR/bin/androiddeployqt" --input "$SETTINGS" \
+              --output build-android/android-build --apk build-android/client-e2e.apk
+          }
+          APK="$(ls build-android/android-build/build/outputs/apk/debug/*.apk 2>/dev/null | head -1)"
+          [ -n "$APK" ] || APK="$(find build-android -name '*.apk' 2>/dev/null | head -1)"
+          [ -n "$APK" ] || { echo "no APK produced"; exit 1; }
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+
+      - name: Start the real server (published image, audit trail on)
+        run: |
+          mkdir -p audit && chmod 777 audit
+          docker run -d --name iut-e2e-server \
+            -p 127.0.0.1:1234:1234 \
+            -v "$PWD/audit:/data/audit" \
+            ghcr.io/abolfazlrwm/iut-food-server:latest \
+            --port 1234 --db /data/iut_food.db --audit-file /data/audit/audit.jsonl
+
+      - name: Boot the emulator (headless, software GL)
+        run: |
+          AVDMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+          echo no | "$AVDMANAGER" create avd -n iut-e2e \
+            -k "system-images;android-30;google_apis;x86_64" -d pixel_4 --force
+          "$ANDROID_HOME/emulator/emulator" -avd iut-e2e -no-window \
+            -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot \
+            -accel on > emulator.log 2>&1 &
+
+      - name: Drive the E2E (key events only, audit-trail proof)
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb" python3 scripts/android_e2e.py \
+            --apk "$APK_PATH" --package ir.iut.food \
+            --audit-file "$PWD/audit/audit.jsonl" --artifacts "$PWD/artifacts"
+
+      - name: Upload the E2E evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: android-e2e-evidence
+          path: |
+            artifacts/
+            audit/
+            emulator.log
+          if-no-files-found: ignore
