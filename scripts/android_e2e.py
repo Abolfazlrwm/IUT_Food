@@ -240,7 +240,11 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--apk", required=True)
-    ap.add_argument("--package", default="ir.iut.food")
+    ap.add_argument("--package", default="org.qtproject.example.iut_food_client",
+                    help="the package every shipped APK actually carries - the "
+                         "QT_ANDROID_PACKAGE_NAME property is ignored by the "
+                         "Qt 6.6 Android kit, so the generated manifest keeps "
+                         "the default id; changing it would break upgrades")
     ap.add_argument("--audit-file", required=True)
     ap.add_argument("--artifacts", required=True)
     ap.add_argument("--server-host", default="127.0.0.1")
@@ -261,6 +265,14 @@ def main():
 
         adb("install", "-r", "-t", args.apk, timeout=300)
         step.ok("apk install", args.apk)
+
+        # confirm the package landed before monkey looks for it
+        pkgs = adb("shell", "pm", "list", "packages", check=False)
+        hits = [ln for ln in pkgs.splitlines() if "iut" in ln.lower()]
+        log("installed iut packages: " + ", ".join(hits or ["NONE"]))
+        if not any(args.package in ln for ln in hits):
+            step.fail("package present", f"{args.package} not in pm list: {hits}")
+        step.ok("package present", args.package)
 
         # launch the default activity without assuming its class name
         adb("shell", "monkey", "-p", args.package, "1", check=False)

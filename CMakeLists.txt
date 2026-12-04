@@ -181,9 +181,17 @@ endif()
 target_link_libraries(iut-food-client PRIVATE iutfood_client)
 
 if(ANDROID)
+    # NOTE on the package id: the Android kit this project can cross-build
+    # with is Qt 6.6 (the newest release that still ships Android binaries
+    # on the qtsdkrepository channel), and 6.6 ignores
+    # QT_ANDROID_PACKAGE_NAME / QT_ANDROID_APP_NAME - the generated
+    # manifest keeps the default id org.qtproject.example.iut_food_client.
+    # That default is what v2.8..v2.16.x actually shipped and what every
+    # installed user's phone knows, so it is the package id on purpose:
+    # changing it now would make Android treat the update as a different
+    # app and force a manual uninstall.  QT_ANDROID_PACKAGE_SOURCE_DIR
+    # (the launcher icons) DOES apply on 6.6.
     set_target_properties(iut-food-client PROPERTIES
-        QT_ANDROID_PACKAGE_NAME "ir.iut.food"
-        QT_ANDROID_APP_NAME "IUT-Food"
         QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/packaging/android"
         QT_ANDROID_MIN_SDK_VERSION 26
         QT_ANDROID_TARGET_SDK_VERSION 34)

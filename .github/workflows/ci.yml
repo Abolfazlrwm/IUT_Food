@@ -432,7 +432,7 @@ jobs:
       - name: Drive the E2E (key events only, audit-trail proof)
         run: |
           ADB="$ANDROID_HOME/platform-tools/adb" python3 scripts/android_e2e.py \
-            --apk "$APK_PATH" --package ir.iut.food \
+            --apk "$APK_PATH" --package org.qtproject.example.iut_food_client \
             --audit-file "$PWD/audit/audit.jsonl" --artifacts "$PWD/artifacts"
 
       - name: Upload the E2E evidence
