@@ -318,12 +318,13 @@ jobs:
         run: |
           [ -e /dev/kvm ] && ls -l /dev/kvm || {
             echo "/dev/kvm missing on this runner" >&2; exit 1; }
-          # The ubuntu-24.04 runner image ships /dev/kvm root:kvm 0660 but
-          # does not put the runner user into the kvm group - the emulator
-          # dies with "ProbeKVM: This user doesn't have permissions".
-          # Passwordless sudo is available; open the device node up.
+          # The ubuntu-24.04 runner image ships /dev/kvm root:kvm 0660 with
+          # an EMPTY kvm group, and emulator 37.x's ProbeKVM demands actual
+          # group membership (the kvm line in /etc/group must end with the
+          # username) - device mode alone does not satisfy it.
           sudo chmod 666 /dev/kvm
-          ls -l /dev/kvm
+          sudo gpasswd -a "$USER" kvm
+          ls -l /dev/kvm && getent group kvm
 
       - name: Prepare the Android SDK (NDK r26 + platform 34 + emulator image)
         run: |
@@ -417,9 +418,11 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -list-avds
           [ -f "$ANDROID_AVD_HOME/iut-e2e.ini" ] || {
             echo "AVD ini missing after create" >&2; exit 1; }
-          "$ANDROID_HOME/emulator/emulator" -avd iut-e2e -no-window \
+          # sg re-initialises the process's group set for this one command,
+          # so the freshly granted kvm membership applies without a re-login.
+          sg kvm -c "$ANDROID_HOME/emulator/emulator -avd iut-e2e -no-window \
             -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot \
-            -accel on > emulator.log 2>&1 &
+            -accel on > emulator.log 2>&1 &"
           sleep 15
           tail -5 emulator.log
           pgrep -f "emulator.*iut-e2e" >/dev/null || {
