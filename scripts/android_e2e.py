@@ -299,6 +299,42 @@ def tap_node(step, nodes, pred, what, verify_pred=None, tries=3):
     return False
 
 
+# ---------------- device-side ground truth ---------------------------------
+
+def pull_device_db(package, art_dir):
+    """Pull the app's own sqlite database and dump its users table.
+
+    The APK is a release-mode build (not debuggable, so run-as refuses)
+    - but the google_apis emulator image lets adb become root.  Returns
+    the users rows, or None when the database could not be reached.
+    """
+    adb("root", check=False, timeout=60)
+    time.sleep(3)
+    adb("wait-for-device", timeout=60)
+    ls = adb("shell", "ls", "-la", f"/data/user/0/{package}/files/", check=False)
+    log(f"app files dir: {ls.strip()[:300]}")
+    adb("shell", "cp", f"/data/user/0/{package}/files/iut_food.db",
+        "/sdcard/iut_food_e2e.db", check=False)
+    adb("pull", "/sdcard/iut_food_e2e.db",
+        os.path.join(art_dir, "iut_food_e2e.db"), check=False)
+    dbp = os.path.join(art_dir, "iut_food_e2e.db")
+    if os.path.exists(dbp) and os.path.getsize(dbp) > 0:
+        import sqlite3
+        try:
+            con = sqlite3.connect(dbp)
+            users = con.execute(
+                "SELECT username, role, is_active, is_approved FROM users"
+            ).fetchall()
+            log(f"on-device users table: {users}")
+            con.close()
+            return users
+        except sqlite3.Error as exc:
+            log(f"could not read the pulled db: {exc}")
+    else:
+        log("the on-device database could not be pulled")
+    return None
+
+
 def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
     screencap(step, art_dir, "01_launcher.png")
 
@@ -336,20 +372,13 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
         if ln and "=" not in ln and ("/" in ln or "." in ln):
             ime_ids.append(ln)
             res = adb("shell", "ime", "disable", ln, check=False)
-            log(f"ime disable {ln}: {res.strip()[:80]}")
+            log(f"ime disable {ln}: {res.strip()[:200]}")
     if ime_ids:
         step.ok("soft keyboard disabled", ", ".join(ime_ids))
+        left = adb("shell", "ime", "list", "short", check=False)
+        log(f"imes still enabled after disable: {left.strip() or '(none)'}")
     else:
         log("no soft IME found - injecting raw keys anyway")
-
-    # ground truth in case the login gets rejected locally: the app's own
-    # sqlite database.  The APK is debug-signed, so run-as can reach it.
-    def pull_device_db():
-        adb("shell", "run-as", package, "ls", "-la", "files/", check=False)
-        adb("shell", "run-as", package, "cp", "files/iut_food.db",
-            "/sdcard/iut_food_e2e.db", check=False)
-        adb("pull", "/sdcard/iut_food_e2e.db",
-            os.path.join(art_dir, "iut_food_e2e.db"), check=False)
 
     # username: tap the field, type, verify the text is really there.
     # The a11y node keeps the placeholder as content-desc and may not
@@ -420,24 +449,15 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
     if local_reject:
         screencap(step, art_dir, "03_failure_state.png")
         dump_ui(art_dir, "dump_failure.xml")
-        pull_device_db()
+        users = pull_device_db(package, art_dir)
         # the decisive fork: an empty users table means the on-device demo
         # seeding failed - a product bug.  A populated table points at the
         # injected text being transformed en route.
-        dbp = os.path.join(art_dir, "iut_food_e2e.db")
-        if os.path.exists(dbp) and os.path.getsize(dbp) > 0:
-            import sqlite3
-            try:
-                con = sqlite3.connect(dbp)
-                users = con.execute(
-                    "SELECT username, role, is_active, is_approved FROM users"
-                ).fetchall()
-                log(f"on-device users table: {users}")
-                con.close()
-            except sqlite3.Error as exc:
-                log(f"could not read the pulled db: {exc}")
-        else:
-            log("the on-device database could not be pulled (run-as?)")
+        if users is not None and not users:
+            step.fail("local login",
+                      "the on-device users table is EMPTY - demo seeding "
+                      "failed on Android; the injected text never got a "
+                      "chance to be right")
         step.fail("local login", local_reject)
 
     # the honest proof: the server saw an admin session open
@@ -504,6 +524,14 @@ def main():
             adb("logcat", "-d", timeout=60)
             step.fail("app process", f"{args.package} not running after launch")
         step.ok("app process alive", f"pid {pid}")
+
+        # seeding ground truth before any typing happens: if the on-device
+        # users table is empty, the injected credentials can never be right
+        users = pull_device_db(args.package, args.artifacts)
+        if users is not None and not users:
+            screencap(step, args.artifacts, "00_empty_users.png")
+            step.fail("demo seeding", "the on-device users table is EMPTY - "
+                      "seedDemoData produced no admin on Android")
         with open(os.path.join(args.artifacts, "logcat.txt"), "w") as f:
             f.write(adb("logcat", "-d", check=False))
         adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
