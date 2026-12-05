@@ -267,6 +267,7 @@ def main():
     check("scheduled reservation accepted",
           r.get("success") is True and r.get("scheduled_for") == soon,
           str(r)[:90])
+    sched_order_id = r.get("order_id", -1)
     r = customer.request({"command": "place_order",
                           "customer_id": customer_id,
                           "restaurant_id": pizza["id"],
@@ -279,7 +280,11 @@ def main():
           str(r)[:90])
     r = admin.request({"command": "get_orders"})
     reserved = [o for o in r["data"] if o.get("scheduled_for") == soon]
-    check("reserved pickup slot visible in get_orders", len(reserved) == 1,
+    # Our reservation must be on the board; earlier runs may have
+    # parked other orders at the same slot, so the count itself is
+    # not the assertion - the visibility of this exact order is.
+    check("reserved pickup slot visible in get_orders",
+          any(o["id"] == sched_order_id for o in reserved),
           str(r["data"])[:90])
 
     # ---- weekly meal plan (v2.12) --------------------------------------------
@@ -324,6 +329,50 @@ def main():
           and sorted(row["weekday"] for row in rows) == [0, 1, 1, 2, 4],
           str(rows)[:90])
 
+    # ---- restaurant menu lifecycle -------------------------------------------
+    # Menu CRUD belongs to the kitchen that owns it.  The pizza session
+    # drives one dish through add -> update -> delete and is refused
+    # when it reaches across to the kebab kitchen's menu.
+    r = customer.request({"command": "add_menu_item", "restaurant_id": pizza["id"],
+                          "name": "دزدان دریایی", "price": 1, "description": "x"})
+    check("customer cannot add a menu item",
+          r.get("success") is False and r.get("error") == "forbidden", str(r)[:90])
+
+    new_dish = "smoke_dish_" + uuid.uuid4().hex[:6]
+    r = restaurant.request({"command": "add_menu_item", "restaurant_id": pizza["id"],
+                            "name": new_dish, "price": 123000,
+                            "description": "smoke-test dish"})
+    check("add_menu_item", r.get("success") is True, str(r)[:90])
+
+    r = restaurant.request({"command": "get_menu_items_for_restaurant",
+                            "restaurant_id": pizza["id"]})
+    dish = next((x for x in r["data"] if x["name"] == new_dish), None)
+    check("added dish is on the menu",
+          dish is not None and abs(dish["price"] - 123000) < 0.01, str(dish)[:90])
+
+    r = restaurant.request({"command": "update_menu_item", "id": dish["id"],
+                            "name": new_dish, "price": 155000,
+                            "description": "smoke-test dish, repriced"})
+    check("update_menu_item", r.get("success") is True, str(r)[:90])
+    r = restaurant.request({"command": "get_menu_items_for_restaurant",
+                            "restaurant_id": pizza["id"]})
+    repriced = next((x for x in r["data"] if x["id"] == dish["id"]), {})
+    check("update_menu_item persists the new price",
+          abs(repriced.get("price", 0) - 155000) < 0.01, str(repriced)[:90])
+
+    foreign = next((x for x in menu if x["id"] != dish["id"]), None)
+    r = restaurant.request({"command": "update_menu_item", "id": foreign["id"],
+                            "name": "سرقت", "price": 1, "description": "x"})
+    check("restaurant cannot edit another kitchen's dish",
+          r.get("success") is False and r.get("error") == "forbidden", str(r)[:90])
+
+    r = restaurant.request({"command": "delete_menu_item", "id": dish["id"]})
+    check("delete_menu_item", r.get("success") is True, str(r)[:90])
+    r = restaurant.request({"command": "get_menu_items_for_restaurant",
+                            "restaurant_id": pizza["id"]})
+    check("deleted dish is gone",
+          r.get("success") is True and all(x["id"] != dish["id"] for x in r["data"]))
+
     # A reservation must land on a weekday the dish is ticked for.  Every
     # weekday occurs exactly once inside the 7-day reservation horizon,
     # so pick the next Saturday/Monday/Wednesday strictly after today.
@@ -364,6 +413,29 @@ def main():
 
     r = admin.request({"command": "get_orders"})
     check("get_orders (all)", len(r["data"]) >= 3, f"n={len(r['data'])}")
+
+    # ---- the kitchen's own order dashboard ------------------------------------
+    # Same rows, scoped by the session: a restaurant reads only its own
+    # board, a customer reads nobody's.
+    r = restaurant.request({"command": "get_orders_for_restaurant",
+                            "restaurant_id": pizza["id"]})
+    own = r.get("data", [])
+    check("get_orders_for_restaurant sees its own orders",
+          r.get("success") is True and order_id in [o["id"] for o in own],
+          f"n={len(own)}")
+    check("kitchen rows name their customer",
+          bool(own) and all(o.get("customer_username") for o in own),
+          str(own[0])[:90] if own else "")
+
+    r = restaurant.request({"command": "get_orders_for_restaurant",
+                            "restaurant_id": rid})
+    check("restaurant cannot read another kitchen's orders",
+          r.get("success") is False and r.get("error") == "forbidden", str(r)[:90])
+
+    r = customer.request({"command": "get_orders_for_restaurant",
+                          "restaurant_id": pizza["id"]})
+    check("customer cannot read a kitchen's order dashboard",
+          r.get("success") is False and r.get("error") == "forbidden", str(r)[:90])
 
     # ---- status transition + push notification -----------------------------
     _ = customer.drain(0.4)  # clear old traffic
@@ -458,12 +530,16 @@ def main():
     check("coupon creation forbidden for customers",
           r.get("success") is False and r.get("error") == "forbidden", str(r)[:90])
 
-    r = admin.request({"command": "create_coupon", "code": "SMOKE10",
+    # A unique code per run: the suite may meet a database an earlier
+    # run already gave SMOKE10 to (CI boots fresh; the verifier may not).
+    smoke_code = "SMOKE" + uuid.uuid4().hex[:4].upper()
+    r = admin.request({"command": "create_coupon", "code": smoke_code,
                        "kind": "percent", "value": 10, "min_order": 100000,
                        "max_uses": 5, "expires_at": ""})
     check("create_coupon", r.get("success") is True)
 
-    r = customer.request({"command": "validate_coupon", "code": "smoke10", "total": 200000})
+    r = customer.request({"command": "validate_coupon", "code": smoke_code.lower(),
+                          "total": 200000})
     check("validate_coupon percent",
           r.get("ok") is True and abs(r.get("discount", 0) - 20000) < 0.01,
           str(r)[:100])
@@ -475,7 +551,7 @@ def main():
     r = customer.request({"command": "place_order",
                           "customer_id": 2, "restaurant_id": pizza["id"],
                           "total_price": 200000, "payment_method": "wallet",
-                          "coupon_code": "SMOKE10",
+                          "coupon_code": smoke_code,
                           "items": [{"id": 5, "name": "پیتزا پپرونی",
                                      "price": 200000, "quantity": 1}]})
     check("place_order wallet+coupon",
@@ -494,16 +570,48 @@ def main():
                           "items": []})
     check("wallet overdraw rejected", r.get("success") is False, str(r)[:100])
 
+    # ---- pay_from_wallet: the standalone payment path --------------------------
+    # Same transactional balance guard as place_order's wallet flow,
+    # addressed directly: own wallet only, positive amounts only, and
+    # the debit happens exactly once.
+    r = customer.request({"command": "get_wallet_balance", "user_id": 2})
+    paid_balance = r.get("balance", 0)
+
+    r = customer.request({"command": "pay_from_wallet", "user_id": 1,
+                          "amount": 1000, "order_id": order_id})
+    check("paying from someone else's wallet forbidden",
+          r.get("success") is False and r.get("error") == "forbidden", str(r)[:90])
+
+    r = customer.request({"command": "pay_from_wallet", "user_id": 2,
+                          "amount": 0, "order_id": order_id})
+    check("zero-amount payment refused", r.get("success") is False, str(r)[:90])
+
+    r = customer.request({"command": "pay_from_wallet", "user_id": 2,
+                          "amount": paid_balance + 5000, "order_id": order_id})
+    check("pay_from_wallet cannot overdraw", r.get("success") is False, str(r)[:90])
+
+    # A quarter of whatever is on the table now: the suite may run
+    # against a database an earlier run already drained (CI always
+    # boots fresh, but the deployment verifier does not).
+    pay_amount = max(1000, int(paid_balance // 4))
+    r = customer.request({"command": "pay_from_wallet", "user_id": 2,
+                          "amount": pay_amount, "order_id": order_id})
+    check("pay_from_wallet", r.get("success") is True, str(r)[:90])
+
+    r = customer.request({"command": "get_wallet_balance", "user_id": 2})
+    check("standalone payment debited exactly once",
+          abs(r.get("balance", 0) - (paid_balance - pay_amount)) < 0.01, str(r)[:80])
+
     # coupon consumption + admin toggle round-trip
     r = admin.request({"command": "get_coupons"})
-    smoke10 = next((c for c in r.get("data", []) if c["code"] == "SMOKE10"), None)
+    smoke10 = next((c for c in r.get("data", []) if c["code"] == smoke_code), None)
     check("coupon consumption tracked",
           smoke10 is not None and smoke10["used_count"] >= 1, str(smoke10)[:100])
 
     r = admin.request({"command": "toggle_coupon", "coupon_id": smoke10["id"],
                        "active": False})
     check("toggle_coupon", r.get("success") is True)
-    r = customer.request({"command": "validate_coupon", "code": "SMOKE10", "total": 200000})
+    r = customer.request({"command": "validate_coupon", "code": smoke_code, "total": 200000})
     check("inactive coupon rejected", r.get("ok") is False)
     admin.request({"command": "toggle_coupon", "coupon_id": smoke10["id"], "active": True})
 
@@ -585,6 +693,30 @@ def main():
     admin.request({"command": "delete_user", "user_id": 999999})  # harmless
     check("delete_user responds", True)
 
+    # ---- kitchen approval round trip -------------------------------------------
+    # An unapproved kitchen vanishes from the public restaurant list
+    # and cannot log in; approval restores both.  Everything is put
+    # back before the suite moves on.
+    r = customer.request({"command": "approve_restaurant", "user_id": burger["id"]})
+    check("customer cannot approve restaurants",
+          r.get("success") is False and r.get("error") == "forbidden", str(r)[:90])
+
+    admin.request({"command": "disapprove_restaurant", "user_id": burger["id"]})
+    r = admin.request({"command": "get_restaurants"})
+    check("disapproved kitchen leaves the public list",
+          all(x["id"] != burger["id"] for x in r["data"]), str(r["data"])[:90])
+
+    gate = Client("gate")
+    r = gate.request({"command": "login", "username": "burger_bam", "password": "123456"})
+    check("disapproved kitchen cannot log in", r.get("success") is False, str(r)[:90])
+    gate.close()
+
+    r = admin.request({"command": "approve_restaurant", "user_id": burger["id"]})
+    check("approve_restaurant", r.get("success") is True, str(r)[:90])
+    r = admin.request({"command": "get_restaurants"})
+    check("re-approved kitchen is public again",
+          any(x["id"] == burger["id"] for x in r["data"]))
+
     # ---- role matrix: a customer session cannot drive admin commands ------
     for cmd, extra in (("get_users", {}), ("block_user", {"user_id": 1}),
                        ("get_orders", {}), ("get_reviews", {})):
@@ -602,6 +734,41 @@ def main():
           r.get("success") is True and r.get("uptime_seconds", -1) >= 0
           and r.get("requests_served", 0) > 0 and r.get("active_sessions", 0) >= 2,
           str(r)[:120])
+
+    # ---- audit trail over the wire (v2.16) -------------------------------------
+    # The admin reads the JSONL trail the server has been writing all
+    # along; customers get nothing.  When the deployment has no trail
+    # attached the answer is an honest empty list, so the hard
+    # assertions only run when there are records to assert on.
+    r = customer.request({"command": "get_audit_log"})
+    check("audit trail forbidden for customers",
+          r.get("success") is False and r.get("error") == "forbidden", str(r)[:90])
+
+    r = admin.request({"command": "get_audit_log"})
+    records = r.get("data", [])
+    check("get_audit_log answers a list for the admin",
+          r.get("success") is True and isinstance(records, list), str(r)[:90])
+    if records:
+        check("audit records are well-formed",
+              all(("ts" in rec and "kind" in rec and "actor" in rec)
+                  for rec in records),
+              str(records[0])[:90])
+        stamps = [rec["ts"] for rec in records]
+        check("audit records arrive newest-first",
+              stamps == sorted(stamps, reverse=True), str(stamps[:3]))
+        kinds = {rec.get("kind") for rec in records}
+        check("this suite's money and moderation events are in the trail",
+              {"wallet_topup", "wallet_paid", "moderation"} <= kinds,
+              str(sorted(kinds))[:120])
+
+    r = admin.request({"command": "get_audit_log", "limit": 3})
+    check("get_audit_log honors the limit",
+          r.get("success") is True and len(r.get("data", [])) <= 3,
+          f"n={len(r.get('data', []))}")
+    r = admin.request({"command": "get_audit_log", "limit": 0})
+    check("get_audit_log clamps a nonsense limit to one record",
+          r.get("success") is True and len(r.get("data", [])) <= 1,
+          f"n={len(r.get('data', []))}")
 
     # ---- logout invalidates the session -------------------------------------
     guest = Client("guest")

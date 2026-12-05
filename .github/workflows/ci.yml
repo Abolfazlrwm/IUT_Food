@@ -50,7 +50,10 @@ jobs:
             echo "server binary not found"; find build -maxdepth 2 -name '*server*'; exit 1
           fi
           echo "server binary: $SERVER"
-          "$SERVER" --port 1234 --db ci_server.db &
+          # --audit-file turns the v2.16 audit trail on, so the suite's
+          # get_audit_log checks can assert real records instead of only
+          # the empty-trail answer.
+          "$SERVER" --port 1234 --db ci_server.db --audit-file ci_audit.jsonl &
           SERVER_PID=$!
           sleep 3
           # --shutdown-pid adds the §13 goodbye probe: after the protocol
@@ -71,7 +74,8 @@ jobs:
         run: |
           SERVER=$( (ls build/iut-food-server* build/Release/iut-food-server* 2>/dev/null || true) | head -1 )
           "$SERVER" --port 1235 --db ci_tls_server.db \
-            --tls-cert tests/certs/test_cert.pem --tls-key tests/certs/test_key.pem &
+            --tls-cert tests/certs/test_cert.pem --tls-key tests/certs/test_key.pem \
+            --audit-file ci_tls_audit.jsonl &
           SERVER_PID=$!
           sleep 3
           python3 scripts/smoke_test.py --tls --port 1235 || python scripts/smoke_test.py --tls --port 1235
@@ -163,10 +167,14 @@ jobs:
 
       - name: Run the container and smoke-test it
         run: |
-          docker run -d --name iut-server -p 1234:1234 iut-food-server
+          # The image's CMD is exactly "--port 1234 --db /data/iut_food.db";
+          # the explicit args add the audit trail the smoke suite reads.
+          docker run -d --name iut-server -p 1234:1234 iut-food-server \
+            --port 1234 --db /data/iut_food.db --audit-file /data/audit.jsonl
           sleep 3
           python3 scripts/smoke_test.py
           docker logs iut-server 2>&1 | tail -5
+          docker exec iut-server sh -c 'head -2 /data/audit.jsonl' || true
           docker rm -f iut-server > /dev/null
 
       - name: HEALTHCHECK goes green (inspect reports healthy)

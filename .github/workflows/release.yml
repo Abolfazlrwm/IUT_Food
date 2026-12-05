@@ -99,7 +99,8 @@ jobs:
       - name: Run the smoke suite against the packaged server
         shell: bash
         run: |
-          ./dist/runtime/iut-food-server.exe --port 1234 --db ci_server.db &
+          ./dist/runtime/iut-food-server.exe --port 1234 --db ci_server.db \
+            --audit-file ci_audit.jsonl &
           SERVER_PID=$!
           sleep 3
           python scripts/smoke_test.py
