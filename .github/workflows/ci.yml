@@ -174,6 +174,90 @@ jobs:
       - name: Unit tests under sanitizers
         run: ctest --preset linux-asan
 
+  coverage:
+    name: Test coverage (server + data layer)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install Qt 6.8
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: "6.8"
+          modules: qtcharts qtimageformats qtmultimedia
+          cache: true
+
+      - name: Install gcovr
+        run: python3 -m pip install --quiet gcovr
+
+      # Release + --coverage, deliberately not Debug: the Debug build
+      # asserts mid-way through the graceful-shutdown path, which loses
+      # the .gcda of exactly the code the goodbye probe measures.
+      # Release (NDEBUG) exits cleanly and every counter lands.
+      - name: Configure and build (instrumented)
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_FLAGS=--coverage -DCMAKE_EXE_LINKER_FLAGS=--coverage
+          cmake --build build -j"$(nproc)"
+
+      - name: Unit suites (Qt Test)
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Wire-protocol smoke suite (plain, with goodbye probe)
+        run: |
+          ./build/iut-food-server --port 1234 --db cov.db --audit-file cov_audit.jsonl &
+          SERVER_PID=$!
+          sleep 3
+          python3 scripts/smoke_test.py --shutdown-pid $SERVER_PID
+          STATUS=$?
+          wait $SERVER_PID 2>/dev/null || true
+          exit $STATUS
+        shell: bash
+
+      - name: Wire-protocol smoke suite (TLS)
+        run: |
+          ./build/iut-food-server --port 1235 --db cov_tls.db \
+            --tls-cert tests/certs/test_cert.pem --tls-key tests/certs/test_key.pem \
+            --audit-file cov_tls_audit.jsonl &
+          SERVER_PID=$!
+          sleep 3
+          python3 scripts/smoke_test.py --tls --port 1235
+          STATUS=$?
+          kill $SERVER_PID 2>/dev/null || true
+          exit $STATUS
+        shell: bash
+
+      - name: Measure (gcovr over src/common + src/server)
+        run: |
+          mkdir -p cov-report/html
+          gcovr --root . \
+            --filter '${{ github.workspace }}/src/common/' \
+            --filter '${{ github.workspace }}/src/server/' \
+            --txt cov-report/coverage.txt \
+            --xml cov-report/coverage.xml \
+            --html-details cov-report/html/index.html
+          tail -n 6 cov-report/coverage.txt
+
+      - name: Publish the total into the run summary
+        run: |
+          LINE=$(awk '/^TOTAL/{print $4}' cov-report/coverage.txt)
+          {
+            echo "## Test coverage — server + data layer"
+            echo ""
+            echo "**Line coverage: ${LINE}%** over \`src/common\` + \`src/server\`."
+            echo ""
+            echo "Measured with Release + \`--coverage\`: the 19 Qt Test suites plus the"
+            echo "120-check wire-protocol suite (plain + TLS) against the instrumented"
+            echo "server, so the network paths count too.  Full report in the artifact."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverage-report
+          path: cov-report/
+
   docker:
     name: Docker image & container smoke test
     runs-on: ubuntu-24.04

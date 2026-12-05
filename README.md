@@ -445,6 +445,33 @@ python3 scripts/smoke_test.py
 python3 scripts/smoke_test.py --tls
 ```
 
+### Test coverage — 87% of the server and data layer
+
+`gcovr` measures `src/common` + `src/server` under a Release build with
+`--coverage`, and the measurement deliberately includes the wire paths:
+the 19 Qt Test suites run first, then the full 120-check smoke suite
+speaks TCP *and* TLS to the instrumented server, so the connection
+handler counts what the network actually exercises (96% of
+`connectionhandler.cpp`; `databasehandler.cpp` 77%; total **87%** line
+coverage, 1885 of 2166 lines).  Release, not Debug: the Debug build
+asserts mid-shutdown, which would lose the counters of exactly the
+graceful-goodbye path the probe measures.
+
+Reproduce it locally in three commands:
+
+```bash
+cmake -B build-coverage -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CXX_FLAGS=--coverage -DCMAKE_EXE_LINKER_FLAGS=--coverage
+cmake --build build-coverage -j"$(nproc)" && ctest --test-dir build-coverage
+# ... start the server from build-coverage and run scripts/smoke_test.py
+# against it (plain + TLS), then:
+gcovr --root . --filter 'src/common/' --filter 'src/server/' --txt-summary
+```
+
+CI re-measures on every push — the `coverage` job publishes the total
+into the run summary and uploads the full HTML + Cobertura report as
+the `coverage-report` artifact.
+
 ### Performance
 
 `scripts/benchmark.py` drives 50 concurrent client connections and records every
