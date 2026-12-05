@@ -4,9 +4,9 @@
 
 | Version | Support |
 |---|---|
-| 2.13.x, 2.12.x | current — fixes and security patches |
-| 2.11.x | security fixes only |
-| ≤ 2.10.x | unsupported — upgrade; the pre-2.4 wire protocol is fine, but releases before 2.4 lack the tuned/audited data layer and releases before 2.2 have **no session authentication at all** |
+| 2.17.x | current — fixes and security patches |
+| 2.16.x | security fixes only |
+| ≤ 2.15.x | unsupported — upgrade; the pre-2.4 wire protocol is fine, but releases before 2.4 lack the tuned/audited data layer and releases before 2.2 have **no session authentication at all** |
 
 ## Security posture (what actually ships)
 
