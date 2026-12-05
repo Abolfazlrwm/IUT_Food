@@ -82,7 +82,9 @@ package.json
 /scripts/voice_probe.cpp
 /scripts/poll_run_*.py
 /scripts/vercel_deploy.py
-/scripts/verify_image.py
+# verify_image.py is shipped (see README "Option C"): it is fully
+# anonymous, carries no tokens, and is how every release image is
+# blessed.  wait_ci.py stays local - it reads work/deploy_token.txt.
 /scripts/wait_ci.py
 /scripts/watch_*.py
 /scripts/report_*.pdf

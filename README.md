@@ -277,6 +277,15 @@ the container once more and publishes it as
 as a manifest list carrying **linux/amd64 and linux/arm64** (built on native
 runners, no emulation) with the version tag and `latest`.
 
+You can audit what you pulled *without* Docker or a registry login:
+`scripts/verify_image.py` walks the OCI index anonymously, checks both
+architectures' config blobs against the expected version label, and
+confirms the entrypoint runs the server on port 1234 and exposes it:
+
+```bash
+python3 scripts/verify_image.py v2.17.0 v2.17.0
+```
+
 ### Option D — ready-made builds (Windows, Linux, macOS, Android)
 
 Every release ships native artifacts built by CI from the tagged sources,
@@ -414,20 +423,25 @@ ctest --test-dir build --output-on-failure
 ctest --preset linux-release
 ```
 
-### End-to-end smoke test — 81 protocol checks
+### End-to-end smoke test — 120 protocol checks, every wire command
 
 `scripts/smoke_test.py` speaks the wire protocol against a running server and exercises
-every command — login and session tokens, filters, menu, ordering, the weekly plan,
-status pushes, the per-order chat rooms, reviews, wallet, coupons and user administration —
-**plus a dedicated security section**: unauthenticated/forged tokens, foreign wallets
-and profiles, the admin role matrix, server stats and logout revocation.
+**all 35 server commands** — login and session tokens, filters, menu, ordering, the weekly
+plan, status pushes, the per-order chat rooms, reviews, wallet, coupons and user
+administration — **plus a dedicated security section**: unauthenticated/forged tokens,
+foreign wallets and profiles, the admin role matrix, server stats and logout revocation,
+connection-flood and oversize-frame guards. When the server runs with `--audit-file`,
+the suite also asserts the audit trail itself: real records arrive newest-first, this
+run's money and moderation events are all present, and `get_audit_log` honors and clamps
+its limit.
 
 ```bash
-./build/iut-food-server & # start the server
+./build/iut-food-server --audit-file audit.jsonl & # audit trail on: the suite asserts real records
 python3 scripts/smoke_test.py
 
 # the same suite over an encrypted channel:
-./build/iut-food-server --tls-cert certs/server.crt --tls-key certs/server.key &
+./build/iut-food-server --tls-cert certs/server.crt --tls-key certs/server.key \
+  --audit-file audit-tls.jsonl &
 python3 scripts/smoke_test.py --tls
 ```
 
