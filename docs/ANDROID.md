@@ -30,6 +30,35 @@ API 26 or newer) without Play Store involvement.
 3. Launch **IUT-Food**.  First run seeds a local demo database, exactly
    like the desktop client.
 
+## Verify the APK before you trust it
+
+The release APK is signed with the project's own release key — the
+same key has signed every APK since 2.13.1, which is why Android
+accepts the in-place upgrades between them.  Two 30-second checks
+prove a given `IUT-Food-<version>-android-arm64.apk` is the official
+artifact, not a re-signed imitation:
+
+```bash
+# 1. integrity - byte-for-byte match with the published checksum:
+sha256sum IUT-Food-2.17.0-android-arm64.apk
+cat IUT-Food-2.17.0-android-checksums.txt # the digests must be equal
+
+# 2. authenticity - the signing certificate and its fingerprint:
+keytool -printcert -jarfile IUT-Food-2.17.0-android-arm64.apk
+```
+
+The certificate must read `CN=IUT-Food Release Signing, O=IUT-Food,
+C=IR` (valid through Nov 24, 2056) with exactly this SHA-256
+fingerprint — the value the published v2.17.0 APK carries:
+
+```
+73:10:D7:B2:4A:6C:F0:72:BC:95:31:7C:03:CF:AA:FC:4B:78:3D:D7:33:43:CA:A2:17:6E:65:4D:16:AD:79:07
+```
+
+A build whose fingerprint differs is not an official release build:
+don't install it, and don't expect Android to upgrade an official
+installation to it (signature mismatch).
+
 ## Connect it to your server
 
 The phone needs to reach a running `iut-food-server`:
