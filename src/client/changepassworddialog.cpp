@@ -4,6 +4,7 @@
 #include "networkmanager.h"
 #include "passwordpolicy.h"
 #include "uiformat.h"
+#include "uiicons.h"
 
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -59,13 +60,16 @@ ChangePasswordDialog::ChangePasswordDialog(int userId, const QString &username, 
     m_messageLabel = new QLabel(this);
     m_messageLabel->setObjectName(QStringLiteral("messageLabel"));
     m_messageLabel->setWordWrap(true);
+    m_messageLabel->setVisible(false); // no empty tinted box before the first message
     layout->addWidget(m_messageLabel);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     m_submitButton = buttons->button(QDialogButtonBox::Ok);
     m_submitButton->setText(QStringLiteral("ثبت رمز تازه"));
     m_submitButton->setDefault(true);
-    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("انصراف"));
+    QPushButton *cancelButton = buttons->button(QDialogButtonBox::Cancel);
+    cancelButton->setText(QStringLiteral("انصراف"));
+    UiIcons::setStyleClass(cancelButton, QStringLiteral("ghost")); // as in the checkout dialog
     layout->addWidget(buttons);
 
     connect(m_submitButton, &QPushButton::clicked, this, &ChangePasswordDialog::submit);
@@ -78,6 +82,7 @@ ChangePasswordDialog::ChangePasswordDialog(int userId, const QString &username, 
 void ChangePasswordDialog::showMessage(const QString &text, bool isError)
 {
     m_messageLabel->setText(text);
+    m_messageLabel->setVisible(!text.isEmpty());
     m_messageLabel->setProperty("kind", isError ? QStringLiteral("error") : QStringLiteral("info"));
     m_messageLabel->style()->unpolish(m_messageLabel);
     m_messageLabel->style()->polish(m_messageLabel);
