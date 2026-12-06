@@ -308,7 +308,8 @@ if (Qt${QT_VERSION_MAJOR}Test_FOUND AND NOT ANDROID)
         csv_tests
         handshake_tests
         chatroom_tests
-        accountsecurity_tests)
+        accountsecurity_tests
+        refund_tests)
 
     # v2.16: the voice-search plumbing suite only exists when the
     # feature itself is on (it links the client library and whisper).

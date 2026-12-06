@@ -148,12 +148,16 @@ void Server::onOrderNotification(const QList<int> &userIds, const QJsonObject &m
     deliverToUsers(userIds, message, origin);
 }
 
-void Server::onStatusBroadcast(int orderId, const QString &newStatus, ConnectionHandler *origin)
+void Server::onStatusBroadcast(int orderId, const QString &newStatus, double refunded,
+                               ConnectionHandler *origin)
 {
     QJsonObject notification;
     notification[QLatin1String("type")] = QLatin1String("order_status_update_notification");
-    notification[QLatin1String("data")] = QJsonObject{{QStringLiteral("order_id"), orderId},
-                                                      {QStringLiteral("new_status"), newStatus}};
+    QJsonObject data{{QStringLiteral("order_id"), orderId},
+                     {QStringLiteral("new_status"), newStatus}};
+    if (refunded > 0.0)
+        data[QLatin1String("refunded")] = refunded; // v2.18: cancellation refund
+    notification[QLatin1String("data")] = data;
     // v2.13: only the order's customer and its restaurant stay in sync;
     // the rest of the campus has no business watching this order move.
     QSqlQuery order = m_dbHandler->getOrderDetails(orderId);

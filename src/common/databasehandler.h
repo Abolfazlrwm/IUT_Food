@@ -128,7 +128,14 @@ public:
                               int customerId, const QString &requestId, int *orderId,
                               double *finalTotal, QString *errorMessage = nullptr);
     bool deleteOrder(int orderId);
-    bool updateOrderStatus(int orderId, const QString &newStatus);
+    //! Moves an order to \p newStatus.  v2.18: entering `cancelled`
+    //! settles the order in the same transaction - a wallet payment is
+    //! refunded to the customer (wallet_transactions kind 'refund') and
+    //! the coupon use it consumed is released.  The refund is computed
+    //! from the order's own wallet ledger (paid minus already refunded),
+    //! so it can never pay out twice.  \p refunded (optional) receives the
+    //! amount credited back by this call (0 when nothing was due).
+    bool updateOrderStatus(int orderId, const QString &newStatus, double *refunded = nullptr);
 
     // ----- wallet -------------------------------------------------------
     double getWalletBalance(int userId);

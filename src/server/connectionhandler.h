@@ -62,8 +62,10 @@ signals:
     void notificationForOrderParties(const QList<int> &userIds, const QJsonObject &message,
                                      ConnectionHandler *origin);
     //! Emitted after update_order_status; the Server delivers it to the
-    //! order's parties only (customer + restaurant).
-    void orderStatusChanged(int orderId, const QString &newStatus, ConnectionHandler *origin);
+    //! order's parties only (customer + restaurant).  \p refunded is the
+    //! wallet amount a cancellation credited back (v2.18; 0 otherwise).
+    void orderStatusChanged(int orderId, const QString &newStatus, double refunded,
+                            ConnectionHandler *origin);
     //! v2.18: an admin blocked, deleted or disapproved \p userId.  The
     //! sessions are already revoked; the Server tells that user's open
     //! connections why (\p reason is the moderation command) and closes them.

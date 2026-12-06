@@ -1137,19 +1137,100 @@ bool DataBaseHandler::deleteOrder(int orderId)
     return q.exec() && q.numRowsAffected() == 1;
 }
 
-bool DataBaseHandler::updateOrderStatus(int orderId, const QString &newStatus)
+bool DataBaseHandler::updateOrderStatus(int orderId, const QString &newStatus, double *refunded)
 {
+    if (refunded)
+        *refunded = 0.0;
     if (!OrderStatus::isValid(newStatus)) {
         qWarning() << "updateOrderStatus: unknown status" << newStatus;
         return false;
     }
-    QSqlQuery q(m_db);
-    q.prepare(QStringLiteral("UPDATE orders SET status = :s WHERE id = :id"));
-    q.bindValue(QStringLiteral(":s"), newStatus);
-    q.bindValue(QStringLiteral(":id"), orderId);
-    // numRowsAffected() also rejects unknown/deleted order ids, so a
-    // no-op update is reported as a failure, not silently "succeeding".
-    return q.exec() && q.numRowsAffected() > 0;
+    if (orderId <= 0 || !m_db.transaction())
+        return false;
+    const auto fail = [this]() {
+        m_db.rollback();
+        return false;
+    };
+
+    QSqlQuery current(m_db);
+    current.prepare(QStringLiteral("SELECT status, customer_id, payment_method, coupon_code "
+                                   "FROM orders WHERE id = :id"));
+    current.bindValue(QStringLiteral(":id"), orderId);
+    // An unknown/deleted order id is a failure, not a silent "success".
+    if (!current.exec() || !current.next())
+        return fail();
+    const QString previousStatus = current.value(0).toString();
+    const int customerId = current.value(1).toInt();
+    const QString paymentMethod = current.value(2).toString();
+    const QString couponCode = current.value(3).toString().trimmed();
+    current.finish();
+
+    QSqlQuery update(m_db);
+    update.prepare(QStringLiteral("UPDATE orders SET status = :s WHERE id = :id"));
+    update.bindValue(QStringLiteral(":s"), newStatus);
+    update.bindValue(QStringLiteral(":id"), orderId);
+    if (!update.exec() || update.numRowsAffected() != 1)
+        return fail();
+
+    double credited = 0.0;
+    if (newStatus == OrderStatus::Cancelled && previousStatus != OrderStatus::Cancelled) {
+        // ---- wallet refund: whatever this order debited and has not
+        // already returned.  Reading the ledger (instead of trusting
+        // total_price) refunds exactly what moved and is idempotent.
+        if (paymentMethod == QLatin1String("wallet") && customerId > 0) {
+            QSqlQuery ledger(m_db);
+            ledger.prepare(QStringLiteral(
+                "SELECT COALESCE(SUM(CASE WHEN kind = 'payment' THEN amount ELSE 0 END), 0) - "
+                "COALESCE(SUM(CASE WHEN kind = 'refund' THEN amount ELSE 0 END), 0) "
+                "FROM wallet_transactions WHERE order_id = :o AND user_id = :u"));
+            ledger.bindValue(QStringLiteral(":o"), orderId);
+            ledger.bindValue(QStringLiteral(":u"), customerId);
+            if (!ledger.exec() || !ledger.next())
+                return fail();
+            const double due = ledger.value(0).toDouble();
+            ledger.finish();
+
+            if (due > 0.0) {
+                QSqlQuery credit(m_db);
+                credit.prepare(
+                    QStringLiteral("UPDATE users SET balance = balance + :a WHERE id = :u"));
+                credit.bindValue(QStringLiteral(":a"), due);
+                credit.bindValue(QStringLiteral(":u"), customerId);
+                if (!credit.exec() || credit.numRowsAffected() != 1)
+                    return fail();
+
+                QSqlQuery entry(m_db);
+                entry.prepare(QStringLiteral(
+                    "INSERT INTO wallet_transactions (user_id, amount, kind, note, order_id, "
+                    "created_at) VALUES (:u, :a, 'refund', :n, :o, datetime('now','localtime'))"));
+                entry.bindValue(QStringLiteral(":u"), customerId);
+                entry.bindValue(QStringLiteral(":a"), due);
+                entry.bindValue(QStringLiteral(":n"),
+                                QStringLiteral("order #%1 cancelled").arg(orderId));
+                entry.bindValue(QStringLiteral(":o"), orderId);
+                if (!entry.exec())
+                    return fail();
+                credited = due;
+            }
+        }
+
+        // ---- coupon: the order never happened, so the use it consumed
+        // goes back to the pool (limited-use codes stay fair).
+        if (!couponCode.isEmpty()) {
+            QSqlQuery release(m_db);
+            release.prepare(QStringLiteral("UPDATE coupons SET used_count = used_count - 1 "
+                                           "WHERE code = :c AND used_count > 0"));
+            release.bindValue(QStringLiteral(":c"), couponCode.toUpper());
+            if (!release.exec())
+                return fail();
+        }
+    }
+
+    if (!m_db.commit())
+        return fail();
+    if (refunded)
+        *refunded = credited;
+    return true;
 }
 
 // ===========================================================================

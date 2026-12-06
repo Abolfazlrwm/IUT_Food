@@ -630,11 +630,25 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
 
         // Local-first clients may already have written the same status to
         // their shared DB. Treat that exact state as an idempotent mirror.
-        response[QLatin1String("success")] =
-            (currentStatus == newStatus) || m_dbHandler->updateOrderStatus(orderId, newStatus);
+        // v2.18: a cancellation settles the order inside the same
+        // transaction (wallet refund + coupon release); the reply and the
+        // push name the refunded amount so both parties see where the
+        // money went.
+        double refunded = 0.0;
+        const bool ok = (currentStatus == newStatus) ||
+                        m_dbHandler->updateOrderStatus(orderId, newStatus, &refunded);
+        response[QLatin1String("success")] = ok;
+        if (refunded > 0.0)
+            response[QLatin1String("refunded")] = refunded;
         sendJson(response);
-        if (response.value(QLatin1String("success")).toBool())
-            emit orderStatusChanged(orderId, newStatus, this);
+        if (ok && currentStatus != newStatus && newStatus == OrderStatus::Cancelled)
+            AUDIT(QStringLiteral("order_cancelled"), session.username,
+                  QJsonObject({{QStringLiteral("order_id"), orderId},
+                               {QStringLiteral("from"), currentStatus},
+                               {QStringLiteral("refunded"), refunded},
+                               {QStringLiteral("ip"), peerAddress()}}));
+        if (ok)
+            emit orderStatusChanged(orderId, newStatus, refunded, this);
     }
 
     // ------------------------- customer commands ------------------------
