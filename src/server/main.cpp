@@ -26,12 +26,15 @@ namespace {
 
 std::atomic<bool> g_stopRequested{false};
 
+#ifndef _WIN32
 //! POSIX signal path: only an async-signal-safe atomic store happens
 //! here; the event loop polls the flag and performs the real shutdown.
+//! (Only compiled where it is used - Windows has its console handler.)
 void requestStop(int)
 {
     g_stopRequested.store(true);
 }
+#endif
 
 #ifdef _WIN32
 #include <windows.h>

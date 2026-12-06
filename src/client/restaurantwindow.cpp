@@ -4,9 +4,13 @@
 #include "notificationsound.h"
 #include "orderstatus.h"
 #include "restaurant.h"
+#include "uiformat.h"
 
 #include <QAction>
 #include <QComboBox>
+#include <QDateTime>
+#include <QFrame>
+#include <QJsonArray>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -30,9 +34,15 @@ RestaurantWindow::RestaurantWindow(Restaurant *restaurant, QWidget *parent)
     updateMenuView();
     updateOrdersView();
 
-    // Live chat + push notifications over the shared TCP connection.
+    // Live chat + push notifications use the authenticated connection
+    // established by LoginDialog; do not reset its host/TLS settings here.
     NetworkManager &net = NetworkManager::instance();
-    net.connectToServer();
+    connect(&net, &NetworkManager::jsonReceived, this, &RestaurantWindow::onServerJsonReceived);
+    connect(&net, &NetworkManager::sessionEstablished, this,
+            [this](bool success, const QString &role, int) {
+                if (success && role == QLatin1String("restaurant"))
+                    refreshOrdersFromServer();
+            });
     connect(&net, &NetworkManager::chatMessageReceived, this, [this](const QJsonObject &data) {
         // v2.13: only this order's customer and restaurant ever
         // receive a line, so every line shown here belongs to one
@@ -45,20 +55,21 @@ RestaurantWindow::RestaurantWindow(Restaurant *restaurant, QWidget *parent)
         // v2.15: the customer's question deserves an ear, not just an eye.
         NotificationSound::play(NotificationSound::Kind::Chat);
     });
-    connect(&net, &NetworkManager::orderStatusUpdated, this, &RestaurantWindow::updateOrdersView);
+    connect(&net, &NetworkManager::orderStatusUpdated, this,
+            [this](const QJsonObject &) { refreshOrdersFromServer(); });
 
     // v2.15: the kitchen hears the sale land.  The server validated the
     // announcement against the order row and routed it here alone, and
     // it never echoes the restaurant's own status changes back - so
     // this chime always means a customer just paid.
     connect(&net, &NetworkManager::newOrderReceived, this, [this](const QJsonObject &data) {
-        updateOrdersView();
+        refreshOrdersFromServer();
         NotificationSound::play(NotificationSound::Kind::NewOrder);
         statusBar()->showMessage(
-            QStringLiteral("سفارش جدید #%1 از %2 — %3 تومان")
-                .arg(data.value(QLatin1String("order_id")).toInt())
-                .arg(data.value(QLatin1String("customer")).toString())
-                .arg(QString::number(data.value(QLatin1String("total_price")).toDouble(), 'f', 0)),
+            QStringLiteral("سفارش جدید #%1 از %2 — %3")
+                .arg(UiFormat::persianNumber(data.value(QLatin1String("order_id")).toInt()),
+                     data.value(QLatin1String("customer")).toString(),
+                     UiFormat::price(data.value(QLatin1String("total_price")).toDouble())),
             8000);
     });
 
@@ -70,6 +81,7 @@ RestaurantWindow::RestaurantWindow(Restaurant *restaurant, QWidget *parent)
     soundAction->setChecked(NotificationSound::enabled());
     connect(soundAction, &QAction::toggled, this,
             [](bool on) { NotificationSound::setEnabled(on); });
+    refreshOrdersFromServer();
 }
 
 RestaurantWindow::~RestaurantWindow() = default;
@@ -78,12 +90,35 @@ void RestaurantWindow::setupUi()
 {
     auto *centralWidget = new QWidget(this);
     auto *mainLayout = new QVBoxLayout(centralWidget);
+    mainLayout->setContentsMargins(26, 22, 26, 24);
+    mainLayout->setSpacing(18);
 
-    auto *tabWidget = new QTabWidget();
+    auto *header = new QFrame(centralWidget);
+    header->setObjectName(QStringLiteral("dashboardHeader"));
+    auto *headerLayout = new QVBoxLayout(header);
+    headerLayout->setContentsMargins(24, 20, 24, 20);
+    headerLayout->setSpacing(6);
+    auto *headerTitle = new QLabel(QStringLiteral("مدیریت رستوران"), header);
+    headerTitle->setObjectName(QStringLiteral("heroTitle"));
+    auto *headerSubtitle = new QLabel(
+        QStringLiteral("منو، سفارش‌ها و ارتباط با مشتریان") +
+            QStringLiteral(" را از یکجا مدیریت کنید."),
+        header);
+    headerSubtitle->setObjectName(QStringLiteral("heroDescription"));
+    headerLayout->addWidget(headerTitle);
+    headerLayout->addWidget(headerSubtitle);
+    mainLayout->addWidget(header);
+
+    auto *tabWidget = new QTabWidget(centralWidget);
+    tabWidget->setDocumentMode(true);
 
     // ----------------------------- profile tab -------------------------
     auto *profileTab = new QWidget();
     auto *profileForm = new QFormLayout(profileTab);
+    profileForm->setContentsMargins(24, 24, 24, 24);
+    profileForm->setHorizontalSpacing(18);
+    profileForm->setVerticalSpacing(16);
+    profileForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 
     m_nameEdit = new QLineEdit();
     m_typeEdit = new QLineEdit();
@@ -104,10 +139,15 @@ void RestaurantWindow::setupUi()
     // ----------------------------- menu tab ----------------------------
     auto *menuTab = new QWidget();
     auto *menuLayout = new QHBoxLayout(menuTab);
+    menuLayout->setContentsMargins(18, 18, 18, 18);
+    menuLayout->setSpacing(18);
 
     auto *menuFormHolder = new QWidget();
     auto *foodForm = new QFormLayout(menuFormHolder);
-    foodForm->setContentsMargins(0, 0, 8, 0);
+    foodForm->setContentsMargins(8, 8, 8, 8);
+    foodForm->setHorizontalSpacing(12);
+    foodForm->setVerticalSpacing(12);
+    foodForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 
     m_foodNameEdit = new QLineEdit();
     m_foodPriceEdit = new QLineEdit();
@@ -141,14 +181,18 @@ void RestaurantWindow::setupUi()
     m_menuTable->setSelectionMode(QAbstractItemView::SingleSelection);
     m_menuTable->setMinimumWidth(380);
 
-    menuLayout->addWidget(menuFormHolder);
-    menuLayout->addWidget(m_menuTable, 1);
+    menuFormHolder->setMinimumWidth(270);
+    menuFormHolder->setMaximumWidth(360);
+    menuLayout->addWidget(menuFormHolder, 1);
+    menuLayout->addWidget(m_menuTable, 2);
 
     tabWidget->addTab(menuTab, QStringLiteral("منو"));
 
     // ----------------------------- orders tab ---------------------------
     auto *ordersTab = new QWidget();
     auto *ordersLayout = new QVBoxLayout(ordersTab);
+    ordersLayout->setContentsMargins(18, 18, 18, 18);
+    ordersLayout->setSpacing(14);
 
     m_ordersTable = new QTableWidget(0, 6);
     m_ordersTable->setHorizontalHeaderLabels(
@@ -180,6 +224,8 @@ void RestaurantWindow::setupUi()
     // only the order's customer and this restaurant ever see the line.
     auto *chatTab = new QWidget();
     auto *chatLayout = new QVBoxLayout(chatTab);
+    chatLayout->setContentsMargins(18, 18, 18, 18);
+    chatLayout->setSpacing(12);
     m_chatOrderCombo = new QComboBox();
     m_chatOrderCombo->setPlaceholderText(
         QStringLiteral("سفارش مورد گفت‌وگو را انتخاب کنید…"));
@@ -202,23 +248,12 @@ void RestaurantWindow::setupUi()
 
     tabWidget->addTab(chatTab, QStringLiteral("گفت‌وگو"));
 
-    mainLayout->addWidget(tabWidget);
+    mainLayout->addWidget(tabWidget, 1);
     setCentralWidget(centralWidget);
-    resize(940, 620);
+    resize(1180, 760);
+    setMinimumSize(1000, 680);
     setLayoutDirection(Qt::RightToLeft);
     setWindowTitle(QStringLiteral("IUT-Food — پنل رستوران"));
-
-    this->setStyleSheet(QStringLiteral(R"(
-    QWidget { font-family: "Vazirmatn", "Segoe UI", sans-serif; font-size: 13px; background-color: #f4f6f8; color: #333; }
-    QLineEdit, QTextEdit, QComboBox, QTableWidget { border: 1px solid #ccc; border-radius: 6px; padding: 6px; background-color: #ffffff; }
-    QTableWidget { gridline-color: #ddd; selection-background-color: #cce5ff; }
-    QPushButton { background-color: #0078d7; color: white; border: none; border-radius: 6px; padding: 8px 14px; }
-    QPushButton:hover { background-color: #005fa3; }
-    QPushButton:disabled { background-color: #cccccc; color: #666666; }
-    QTabWidget::pane { border: 1px solid #aaa; border-radius: 8px; }
-    QTabBar::tab { background: #e0e0e0; border: 1px solid #ccc; border-bottom: none; padding: 8px 18px; border-top-left-radius: 8px; border-top-right-radius: 8px; margin-right: 2px; }
-    QTabBar::tab:selected { background: #ffffff; font-weight: bold; }
-)"));
 }
 
 void RestaurantWindow::setupConnections()
@@ -314,8 +349,55 @@ void RestaurantWindow::updateMenuView()
         m_menuTable->insertRow(row);
         m_menuTable->setItem(row, 0, new QTableWidgetItem(QString::number(food.id)));
         m_menuTable->setItem(row, 1, new QTableWidgetItem(food.name));
-        m_menuTable->setItem(row, 2, new QTableWidgetItem(QString::number(food.price)));
+        m_menuTable->setItem(row, 2, new QTableWidgetItem(UiFormat::groupedNumber(food.price)));
         m_menuTable->setItem(row, 3, new QTableWidgetItem(food.description));
+    }
+}
+
+void RestaurantWindow::refreshOrdersFromServer()
+{
+    NetworkManager &net = NetworkManager::instance();
+    if (!net.isConnected() || !net.hasSession())
+        return;
+    net.sendJson(
+        QJsonObject{{QStringLiteral("command"), QStringLiteral("get_orders_for_restaurant")}});
+}
+
+void RestaurantWindow::onServerJsonReceived(const QJsonObject &response)
+{
+    const QString command = response.value(QLatin1String("command")).toString();
+    if (command == QLatin1String("get_orders_for_restaurant") &&
+        response.value(QLatin1String("success")).toBool()) {
+        m_remoteOrders.clear();
+        for (const QJsonValue &value : response.value(QLatin1String("data")).toArray())
+            m_remoteOrders.append(value.toObject());
+        m_remoteOrdersLoaded = true;
+        updateOrdersView();
+        refreshChatOrders();
+        return;
+    }
+
+    if (command == QLatin1String("update_order_status") && m_pendingStatusOrderId > 0) {
+        const int orderId = m_pendingStatusOrderId;
+        const QString newStatus = m_pendingStatusValue;
+        m_pendingStatusOrderId = -1;
+        m_pendingStatusValue.clear();
+        if (!response.value(QLatin1String("success")).toBool()) {
+            QMessageBox::warning(this, QStringLiteral("تغییر وضعیت ناموفق بود"),
+                                 response.value(QLatin1String("message")).toString().isEmpty()
+                                     ? QStringLiteral("سرور تغییر وضعیت سفارش را نپذیرفت.")
+                                     : response.value(QLatin1String("message")).toString());
+            refreshOrdersFromServer();
+            return;
+        }
+        for (QJsonObject &order : m_remoteOrders) {
+            if (order.value(QLatin1String("id")).toInt() == orderId)
+                order[QLatin1String("status")] = newStatus;
+        }
+        updateOrdersView();
+        refreshChatOrders();
+        statusBar()->showMessage(
+            QStringLiteral("وضعیت سفارش به‌روزرسانی شد."), 4000);
     }
 }
 
@@ -324,33 +406,66 @@ void RestaurantWindow::updateOrdersView()
     const int selectedRow = m_ordersTable->currentRow();
     const int selectedOrderId =
         selectedRow >= 0 ? m_ordersTable->item(selectedRow, 0)->text().toInt() : -1;
-
     m_ordersTable->setRowCount(0);
+
+    if (m_remoteOrdersLoaded) {
+        for (const QJsonObject &order : m_remoteOrders) {
+            const int orderId = order.value(QLatin1String("id")).toInt();
+            const QString status = order.value(QLatin1String("status")).toString();
+            const int row = m_ordersTable->rowCount();
+            m_ordersTable->insertRow(row);
+            m_ordersTable->setItem(row, 0, new QTableWidgetItem(QString::number(orderId)));
+            m_ordersTable->setItem(
+                row, 1,
+                new QTableWidgetItem(order.value(QLatin1String("customer_username")).toString()));
+            auto *statusItem = new QTableWidgetItem(OrderStatus::toPersian(status));
+            statusItem->setData(Qt::UserRole, status);
+            m_ordersTable->setItem(row, 2, statusItem);
+            m_ordersTable->setItem(row, 3,
+                                   new QTableWidgetItem(UiFormat::groupedNumber(
+                                       order.value(QLatin1String("total_price")).toDouble())));
+            const QString createdAt = order.value(QLatin1String("created_at")).toString();
+            const QDateTime created =
+                QDateTime::fromString(createdAt, QStringLiteral("yyyy-MM-dd hh:mm:ss"));
+            m_ordersTable->setItem(
+                row, 4,
+                new QTableWidgetItem(created.isValid()
+                                         ? created.toString(QStringLiteral("yyyy-MM-dd hh:mm"))
+                                         : createdAt));
+            const QString scheduledFor = order.value(QLatin1String("scheduled_for")).toString();
+            const QDateTime pickup = QDateTime::fromString(scheduledFor, Qt::ISODate);
+            m_ordersTable->setItem(
+                row, 5,
+                new QTableWidgetItem(scheduledFor.isEmpty()
+                                         ? QStringLiteral("—")
+                                         : (pickup.isValid()
+                                                ? pickup.toString(QStringLiteral("MM-dd hh:mm"))
+                                                : scheduledFor)));
+            if (orderId == selectedOrderId)
+                m_ordersTable->selectRow(row);
+        }
+        return;
+    }
+
     const auto &orders = m_restaurant->getOrders();
     for (const auto &order : orders) {
         const int row = m_ordersTable->rowCount();
         m_ordersTable->insertRow(row);
         m_ordersTable->setItem(row, 0, new QTableWidgetItem(QString::number(order.id)));
         m_ordersTable->setItem(row, 1, new QTableWidgetItem(order.customerUsername));
-
-        // Visible text is Persian, canonical value rides in UserRole.
         auto *statusItem = new QTableWidgetItem(OrderStatus::toPersian(order.status));
         statusItem->setData(Qt::UserRole, order.status);
         m_ordersTable->setItem(row, 2, statusItem);
-
-        m_ordersTable->setItem(row, 3, new QTableWidgetItem(QString::number(order.totalPrice)));
-        // The "Created At" column stayed empty in the original build.
+        m_ordersTable->setItem(row, 3,
+                               new QTableWidgetItem(UiFormat::groupedNumber(order.totalPrice)));
         m_ordersTable->setItem(
             row, 4,
             new QTableWidgetItem(order.createdAt.toString(QStringLiteral("yyyy-MM-dd hh:mm"))));
-        // v2.11: the reserved pickup slot, when the customer scheduled
-        // the order instead of wanting it right away.
         const QString pickup = order.scheduledFor.isEmpty()
                                    ? QStringLiteral("—")
                                    : QDateTime::fromString(order.scheduledFor, Qt::ISODate)
                                          .toString(QStringLiteral("MM-dd hh:mm"));
         m_ordersTable->setItem(row, 5, new QTableWidgetItem(pickup));
-
         if (order.id == selectedOrderId)
             m_ordersTable->selectRow(row);
     }
@@ -365,12 +480,23 @@ void RestaurantWindow::refreshChatOrders()
         return;
     const int previous = m_chatOrderCombo->currentData().toInt();
     m_chatOrderCombo->clear();
-    const auto &orders = m_restaurant->getOrders();
-    for (const auto &order : orders) {
-        m_chatOrderCombo->addItem(QStringLiteral("سفارش #%1 — %2")
-                                      .arg(order.id)
-                                      .arg(OrderStatus::toPersian(order.status)),
-                                  order.id);
+    if (m_remoteOrdersLoaded) {
+        for (const QJsonObject &order : m_remoteOrders) {
+            const int orderId = order.value(QLatin1String("id")).toInt();
+            m_chatOrderCombo->addItem(
+                QStringLiteral("سفارش #%1 — %2")
+                    .arg(orderId)
+                    .arg(OrderStatus::toPersian(order.value(QLatin1String("status")).toString())),
+                orderId);
+        }
+    } else {
+        const auto &orders = m_restaurant->getOrders();
+        for (const auto &order : orders) {
+            m_chatOrderCombo->addItem(QStringLiteral("سفارش #%1 — %2")
+                                          .arg(order.id)
+                                          .arg(OrderStatus::toPersian(order.status)),
+                                      order.id);
+        }
     }
     // Keep the conversation the kitchen was following, if it is still
     // on the list; otherwise the picker lands on the newest order.
@@ -467,16 +593,17 @@ void RestaurantWindow::on_confirmOrderButton_clicked()
         return;
     const int orderId = m_ordersTable->item(row, 0)->text().toInt();
 
-    if (m_restaurant->updateOrderStatus(orderId, QString(OrderStatus::Confirmed))) {
-        // Mirror to the server so customer sessions get the push update.
-        NetworkManager::instance().sendJson(
-            QJsonObject{{QStringLiteral("command"), QStringLiteral("update_order_status")},
-                        {QStringLiteral("order_id"), orderId},
-                        {QStringLiteral("new_status"), QString(OrderStatus::Confirmed)}});
-        QMessageBox::information(this, QStringLiteral("موفقیت"), QStringLiteral("سفارش تأیید شد"));
-    } else {
-        QMessageBox::critical(this, QStringLiteral("خطا"), QStringLiteral("خطا در تأیید سفارش"));
+    NetworkManager &net = NetworkManager::instance();
+    if (!net.isConnected() || !net.hasSession() || m_pendingStatusOrderId > 0) {
+        QMessageBox::warning(this, QStringLiteral("عدم اتصال"),
+                             QStringLiteral("برای تغییر وضعیت سفارش باید به سرور متصل باشید."));
+        return;
     }
+    m_pendingStatusOrderId = orderId;
+    m_pendingStatusValue = QString(OrderStatus::Confirmed);
+    net.sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("update_order_status")},
+                             {QStringLiteral("order_id"), orderId},
+                             {QStringLiteral("new_status"), m_pendingStatusValue}});
 }
 
 void RestaurantWindow::on_shipOrderButton_clicked()
@@ -486,14 +613,15 @@ void RestaurantWindow::on_shipOrderButton_clicked()
         return;
     const int orderId = m_ordersTable->item(row, 0)->text().toInt();
 
-    if (m_restaurant->updateOrderStatus(orderId, QString(OrderStatus::Shipped))) {
-        NetworkManager::instance().sendJson(
-            QJsonObject{{QStringLiteral("command"), QStringLiteral("update_order_status")},
-                        {QStringLiteral("order_id"), orderId},
-                        {QStringLiteral("new_status"), QString(OrderStatus::Shipped)}});
-        QMessageBox::information(this, QStringLiteral("موفقیت"),
-                                 QStringLiteral("سفارش به پیک سپرده شد"));
-    } else {
-        QMessageBox::critical(this, QStringLiteral("خطا"), QStringLiteral("خطا در ارسال سفارش"));
+    NetworkManager &net = NetworkManager::instance();
+    if (!net.isConnected() || !net.hasSession() || m_pendingStatusOrderId > 0) {
+        QMessageBox::warning(this, QStringLiteral("عدم اتصال"),
+                             QStringLiteral("برای تغییر وضعیت سفارش باید به سرور متصل باشید."));
+        return;
     }
+    m_pendingStatusOrderId = orderId;
+    m_pendingStatusValue = QString(OrderStatus::Shipped);
+    net.sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("update_order_status")},
+                             {QStringLiteral("order_id"), orderId},
+                             {QStringLiteral("new_status"), m_pendingStatusValue}});
 }

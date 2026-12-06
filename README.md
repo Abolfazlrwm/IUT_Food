@@ -78,9 +78,9 @@ closing the client stops the demo and restores your data. Variants:
 |---|---|
 | ![voice search](docs/screenshots/14_voice_search.webp) | ![audit tab](docs/screenshots/15_admin_audit.webp) |
 
-| Admin server-health tab | |
+| Admin server-health tab | Editable cart (v2.18) |
 |---|---|
-| ![server health](docs/screenshots/13_admin_server.webp) | |
+| ![server health](docs/screenshots/13_admin_server.webp) | ![cart](docs/screenshots/16_cart_popup.webp) |
 
 ## Features
 

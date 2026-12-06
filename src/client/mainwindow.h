@@ -22,9 +22,13 @@ public:
     ~MainWindow() override;
 
 private slots:
-    void on_userButton_clicked();
-    void on_restaurantButton_clicked();
-    void on_adminButton_clicked();
+    // Deliberately NOT named on_<object>_<signal>: every launcher button
+    // is connected explicitly.  The v2.17 redesign overwrote the buttons'
+    // objectName for styling, which silently broke Qt's name-based
+    // auto-connection and left the customer/restaurant buttons dead.
+    void openCustomerArea();
+    void openRestaurantArea();
+    void showAdminLoginDialog();
 
 private:
     Ui::MainWindow *ui;

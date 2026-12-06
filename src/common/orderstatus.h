@@ -45,6 +45,27 @@ inline bool isValid(const QString &canonical)
            canonical == Delivered || canonical == Cancelled;
 }
 
+//! Enforce the order lifecycle at the server boundary. Repeated delivery of
+//! the already-applied status is idempotent for local-first clients.
+inline bool isAllowedTransition(const QString &role, const QString &current, const QString &next)
+{
+    if (!isValid(next))
+        return false;
+    if (current == next)
+        return true;
+    if (role == QLatin1String("admin"))
+        return true;
+    if (role == QLatin1String("restaurant")) {
+        return (current == Pending && (next == Confirmed || next == Cancelled)) ||
+               (current == Confirmed && next == Shipped);
+    }
+    if (role == QLatin1String("customer")) {
+        return (current == Pending && next == Cancelled) ||
+               (current == Shipped && next == Delivered);
+    }
+    return false;
+}
+
 } // namespace OrderStatus
 
 #endif // ORDERSTATUS_H

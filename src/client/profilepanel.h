@@ -3,6 +3,7 @@
 
 #include <QWidget>
 #include <QJsonObject>
+#include <QHash>
 
 class QListWidget;
 class QStackedWidget;
@@ -30,6 +31,9 @@ public:
 public slots:
     void refreshHistory();
     void refreshWallet();
+
+private slots:
+    void onServerJsonReceived(const QJsonObject &response);
 
 signals:
     //! Emitted once per dish when the user hits "reorder"; Client pushes
@@ -61,6 +65,11 @@ private:
     int m_currentOrderId = -1;
     int m_currentRestaurantId = -1;
     int m_currentRating = 0;
+    QHash<int, QJsonObject> m_remoteOrders;
+    int m_pendingStatusOrderId = -1;
+    int m_pendingReviewOrderId = -1;
+    int m_pendingReviewRating = 0;
+    QString m_pendingReviewText;
     QTextEdit *m_trackerChatHistory = nullptr; //!< chat of the open order page
 };
 

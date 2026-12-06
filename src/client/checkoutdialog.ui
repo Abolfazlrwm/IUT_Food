@@ -2,124 +2,133 @@
 <ui version="4.0">
  <class>CheckoutDialog</class>
  <widget class="QDialog" name="CheckoutDialog">
-  <property name="geometry">
-   <rect>
-    <x>0</x>
-    <y>0</y>
-    <width>440</width>
-    <height>520</height>
-   </rect>
-  </property>
-  <property name="windowTitle">
-   <string>تایید نهایی و پرداخت</string>
-  </property>
-  <property name="layoutDirection">
-   <enum>Qt::LayoutDirection::RightToLeft</enum>
-  </property>
+  <property name="geometry"><rect><x>0</x><y>0</y><width>560</width><height>720</height></rect></property>
+  <property name="windowTitle"><string>تایید نهایی و پرداخت</string></property>
+  <property name="layoutDirection"><enum>Qt::LayoutDirection::RightToLeft</enum></property>
   <layout class="QVBoxLayout" name="verticalLayout">
+   <property name="leftMargin"><number>26</number></property>
+   <property name="topMargin"><number>22</number></property>
+   <property name="rightMargin"><number>26</number></property>
+   <property name="bottomMargin"><number>20</number></property>
+   <property name="spacing"><number>12</number></property>
    <item>
     <widget class="QLabel" name="summaryTitle">
-     <property name="text">
-      <string>خلاصه سفارش شما:</string>
-     </property>
+     <property name="text"><string>تأیید نهایی سفارش</string></property>
+     <property name="uiClass" stdset="0"><string>pageTitle</string></property>
     </widget>
    </item>
    <item>
-    <widget class="QListWidget" name="summaryListWidget"/>
+    <widget class="QLabel" name="kitchenLabel">
+     <property name="text"><string/></property>
+     <property name="uiClass" stdset="0"><string>mutedLabel</string></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QFrame" name="receiptFrame">
+     <property name="uiClass" stdset="0"><string>receipt</string></property>
+     <layout class="QVBoxLayout" name="receiptLayout">
+      <property name="leftMargin"><number>16</number></property>
+      <property name="topMargin"><number>12</number></property>
+      <property name="rightMargin"><number>16</number></property>
+      <property name="bottomMargin"><number>14</number></property>
+      <property name="spacing"><number>8</number></property>
+      <item>
+       <widget class="QListWidget" name="summaryListWidget">
+        <property name="uiClass" stdset="0"><string>cardList</string></property>
+        <property name="minimumSize"><size><width>0</width><height>120</height></size></property>
+        <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum></property>
+        <property name="selectionMode"><enum>QAbstractItemView::SelectionMode::NoSelection</enum></property>
+        <property name="focusPolicy"><enum>Qt::FocusPolicy::NoFocus</enum></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QFrame" name="receiptDivider">
+        <property name="uiClass" stdset="0"><string>divider</string></property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="subtotalRow">
+        <item><widget class="QLabel" name="subtotalCaption"><property name="text"><string>جمع سفارش</string></property><property name="uiClass" stdset="0"><string>mutedLabel</string></property></widget></item>
+        <item><spacer name="subtotalSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property></spacer></item>
+        <item><widget class="QLabel" name="subtotalValue"><property name="text"><string>-</string></property></widget></item>
+       </layout>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="discountRow">
+        <item><widget class="QLabel" name="discountCaption"><property name="text"><string>تخفیف</string></property><property name="uiClass" stdset="0"><string>mutedLabel</string></property></widget></item>
+        <item><spacer name="discountSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property></spacer></item>
+        <item><widget class="QLabel" name="discountValue"><property name="text"><string>-</string></property><property name="uiClass" stdset="0"><string>discountValue</string></property></widget></item>
+       </layout>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="totalRow">
+        <item><widget class="QLabel" name="totalCaption"><property name="text"><string>مبلغ قابل پرداخت</string></property><property name="uiClass" stdset="0"><string>totalLabel</string></property></widget></item>
+        <item><spacer name="totalSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property></spacer></item>
+        <item><widget class="QLabel" name="finalPriceLabel"><property name="text"><string>-</string></property><property name="uiClass" stdset="0"><string>totalValue</string></property></widget></item>
+       </layout>
+      </item>
+     </layout>
+    </widget>
    </item>
    <item>
     <layout class="QHBoxLayout" name="couponLayout">
+     <property name="spacing"><number>8</number></property>
      <item>
       <widget class="QLineEdit" name="couponEdit">
-       <property name="placeholderText">
-        <string>کد تخفیف (مثلاً WELCOME20)</string>
-       </property>
+       <property name="placeholderText"><string>کد تخفیف (مثلاً WELCOME20)</string></property>
+       <property name="maxLength"><number>64</number></property>
       </widget>
      </item>
      <item>
       <widget class="QPushButton" name="applyCouponButton">
-       <property name="text">
-        <string>اعمال</string>
-       </property>
+       <property name="text"><string>اعمال کد</string></property>
+       <property name="uiClass" stdset="0"><string>secondary</string></property>
       </widget>
      </item>
     </layout>
    </item>
    <item>
     <widget class="QLabel" name="discountLabel">
-     <property name="visible">
-      <bool>false</bool>
-     </property>
-     <property name="styleSheet">
-      <string notr="true">color: #1e9e5b; font-weight: bold;</string>
-     </property>
-     <property name="text">
-      <string>-</string>
-     </property>
+     <property name="visible"><bool>false</bool></property>
+     <property name="wordWrap"><bool>true</bool></property>
+     <property name="text"><string>-</string></property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="paymentLabel">
+     <property name="text"><string>روش پرداخت</string></property>
+     <property name="uiClass" stdset="0"><string>cardTitle</string></property>
     </widget>
    </item>
    <item>
     <layout class="QHBoxLayout" name="paymentLayout">
+     <property name="spacing"><number>10</number></property>
      <item>
-      <widget class="QLabel" name="paymentLabel">
-       <property name="text">
-        <string>روش پرداخت:</string>
-       </property>
+      <widget class="QFrame" name="cashOption">
+       <property name="uiClass" stdset="0"><string>optionCard</string></property>
+       <layout class="QVBoxLayout" name="cashLayout">
+        <property name="leftMargin"><number>12</number></property><property name="topMargin"><number>10</number></property><property name="rightMargin"><number>12</number></property><property name="bottomMargin"><number>10</number></property>
+        <item><widget class="QRadioButton" name="cashRadio"><property name="text"><string>پرداخت نقدی</string></property><property name="checked"><bool>true</bool></property></widget></item>
+        <item><widget class="QLabel" name="cashHint"><property name="text"><string>هنگام تحویل سفارش</string></property><property name="uiClass" stdset="0"><string>mutedLabel</string></property></widget></item>
+       </layout>
       </widget>
      </item>
      <item>
-      <widget class="QComboBox" name="paymentCombo">
-       <property name="sizePolicy">
-        <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
-         <horstretch>0</horstretch>
-         <verstretch>0</verstretch>
-        </sizepolicy>
-       </property>
-       <item>
-        <property name="text">
-         <string>پرداخت نقدی</string>
-        </property>
-       </item>
-       <item>
-        <property name="text">
-         <string>کیف پول</string>
-        </property>
-       </item>
+      <widget class="QFrame" name="walletOption">
+       <property name="uiClass" stdset="0"><string>optionCard</string></property>
+       <layout class="QVBoxLayout" name="walletLayout">
+        <property name="leftMargin"><number>12</number></property><property name="topMargin"><number>10</number></property><property name="rightMargin"><number>12</number></property><property name="bottomMargin"><number>10</number></property>
+        <item><widget class="QRadioButton" name="walletRadio"><property name="text"><string>کیف پول</string></property></widget></item>
+        <item><widget class="QLabel" name="walletHintLabel"><property name="text"><string>-</string></property><property name="uiClass" stdset="0"><string>mutedLabel</string></property></widget></item>
+       </layout>
       </widget>
      </item>
     </layout>
    </item>
    <item>
-    <widget class="QLabel" name="walletBalanceLabel">
-     <property name="visible">
-      <bool>false</bool>
-     </property>
-     <property name="styleSheet">
-      <string notr="true">color: #666; font-size: 12px;</string>
-     </property>
-     <property name="text">
-      <string>-</string>
-     </property>
-    </widget>
-   </item>
-   <item>
-    <widget class="QLabel" name="finalPriceLabel">
-     <property name="styleSheet">
-      <string notr="true">font-weight: bold; font-size: 15px;</string>
-     </property>
-     <property name="text">
-      <string>TextLabel</string>
-     </property>
-    </widget>
-   </item>
-   <item>
     <widget class="QDialogButtonBox" name="buttonBox">
-     <property name="orientation">
-      <enum>Qt::Orientation::Horizontal</enum>
-     </property>
-     <property name="standardButtons">
-      <set>QDialogButtonBox::StandardButton::Cancel|QDialogButtonBox::StandardButton::Ok</set>
-     </property>
+     <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+     <property name="standardButtons"><set>QDialogButtonBox::StandardButton::Cancel|QDialogButtonBox::StandardButton::Ok</set></property>
     </widget>
    </item>
   </layout>

@@ -1,6 +1,8 @@
 #include "ordertrackerdialog.h"
 #include "orderstatus.h"
+#include "thememanager.h"
 
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QVBoxLayout>
@@ -70,8 +72,7 @@ OrderTrackerDialog::OrderTrackerDialog(int orderId, const QString &status, QWidg
     }
 
     m_cancelledLabel = new QLabel(this);
-    m_cancelledLabel->setStyleSheet(
-        QStringLiteral("color: #d93025; font-weight: bold; font-size: 14px;"));
+    m_cancelledLabel->setProperty("uiClass", QStringLiteral("dangerText"));
     m_cancelledLabel->hide();
     layout->addWidget(m_cancelledLabel);
 
@@ -79,8 +80,16 @@ OrderTrackerDialog::OrderTrackerDialog(int orderId, const QString &status, QWidg
     setStatus(status);
 }
 
+void OrderTrackerDialog::changeEvent(QEvent *event)
+{
+    QDialog::changeEvent(event);
+    if (event->type() == QEvent::StyleChange && !m_status.isEmpty() && !m_stepNames.isEmpty())
+        rebuild(m_status, m_status == OrderStatus::Cancelled);
+}
+
 void OrderTrackerDialog::setStatus(const QString &status)
 {
+    m_status = status;
     const bool cancelled = (status == OrderStatus::Cancelled);
     rebuild(status, cancelled);
 }
@@ -95,7 +104,7 @@ void OrderTrackerDialog::rebuild(const QString &status, bool cancelled)
     else if (status == OrderStatus::Shipped)
         activeIndex = 2;
     else if (status == OrderStatus::Delivered)
-        activeIndex = 3; // all steps done
+        activeIndex = kStepCount; // every step done (the last one used to stay "in progress")
 
     m_titleLabel->setText(QStringLiteral("رهگیری زنده سفارش #%1").arg(m_orderId));
     m_cancelledLabel->setVisible(cancelled);
@@ -108,7 +117,8 @@ void OrderTrackerDialog::rebuild(const QString &status, bool cancelled)
 
         const QColor color = cancelled ? QColor(0x9a, 0x9a, 0x9a) : stepColor(i, activeIndex);
         m_stepIcons[i]->setStyleSheet(
-            QStringLiteral("border-radius: 17px; background-color: %1; font-size: 15px;")
+            QStringLiteral("border-radius: 17px; background-color: %1; color: #ffffff; "
+                           "font-size: 15px; font-weight: bold;")
                 .arg(color.name()));
 
         QString label = QString::fromUtf8(kSteps[i].title);
@@ -119,12 +129,14 @@ void OrderTrackerDialog::rebuild(const QString &status, bool cancelled)
         m_stepNames[i]->setText(label);
         m_stepNames[i]->setStyleSheet(
             QStringLiteral("font-size: 14px; color: %1; font-weight: %2;")
-                .arg(cancelled ? QStringLiteral("#8a8a8a")
-                               : (done ? QStringLiteral("#1f2430") : QStringLiteral("#8a8a8a")),
+                // theme tokens: the old hard-coded #1f2430 was near-invisible
+                // on the dark theme's background
+                .arg(cancelled || !done ? ThemeManager::color("textMuted").name()
+                                        : ThemeManager::color("text").name(),
                      current ? QStringLiteral("bold") : QStringLiteral("normal")));
     }
 
     // The last step doubles as the success banner.
-    if (!cancelled && activeIndex == kStepCount - 1)
+    if (!cancelled && activeIndex >= kStepCount)
         m_titleLabel->setText(QStringLiteral("سفارش #%1 تحویل شد!").arg(m_orderId));
 }

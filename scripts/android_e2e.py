@@ -271,6 +271,9 @@ def wait_ui(step, pred, what, deadline_s=60, art_dir=None):
             step.ok(f"ui:{what}", f"{round(time.time() - t0, 1)}s")
             return True
         time.sleep(3)
+    if art_dir:
+        # Capture the actual screen before Step.fail raises and aborts the drive.
+        screencap(step, art_dir, f"failure_{what.replace(' ', '_')}.png")
     step.fail(f"ui:{what}", f"condition not met within {deadline_s}s")
     return False
 
@@ -309,11 +312,11 @@ def probe_reverse_path(art_dir):
     has_nc = subprocess.run([ADB, "shell", "command", "-v", "nc"],
                             capture_output=True, text=True, timeout=15)
     if not has_nc.stdout.strip():
-        log("no nc on the device - the reverse relay stays unproven until "
-            "the app itself connects")
+        log("SKIP device-side reverse probe: nc is not installed on this emulator")
         with open(os.path.join(art_dir, "reverse_probe.txt"), "w") as f:
-            f.write("nc not available on device\n")
-        return False
+            f.write("SKIP: nc is not available on this Android image; "
+                    "the app login audit remains the end-to-end network proof.\n")
+        return None
     cmd = 'printf \'%s\\n\' \'{"command":"ping"}\' | nc 127.0.0.1 1234'
     r = subprocess.run([ADB, "shell", cmd], capture_output=True, text=True,
                        timeout=25)
@@ -403,15 +406,19 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
 
     # launcher -> admin entry: tap the third button, verified by its desc
     def admin_btn(nodes, _xml=None):
-        return any("پنل مدیریت" in (n["desc"] + n["text"]) and n["clickable"]
+        # "پنل مدیریت" is the adjacent descriptive QLabel, not the button.
+        # The actual clickable control is labelled "ورود مدیر" in mainwindow.ui.
+        return any("ورود مدیر" in (n["desc"] + n["text"]) and n["clickable"]
                    for n in nodes)
     if not wait_ui(step, admin_btn, "launcher ready", 90):
         screencap(step, art_dir, "02_no_launcher.png")
         return ""
     xml = dump_ui(art_dir, "dump_launcher.xml")
     tap_node(step, parse_nodes(xml),
-             lambda n: "پنل مدیریت" in (n["desc"] + n["text"]) and n["clickable"],
+             lambda n: "ورود مدیر" in (n["desc"] + n["text"]) and n["clickable"],
              "admin entry")
+    # Keep evidence immediately after the tap, even if the dialog never opens.
+    screencap(step, art_dir, "02_after_admin_tap.png")
 
     # the dialog may take a while on the cold emulator - wait for the field
     def dialog_open(nodes, xml):
@@ -681,11 +688,15 @@ def main():
 
         # pre-flight: prove the reverse path from the DEVICE side, exactly
         # the route the app is about to take
-        if probe_reverse_path(args.artifacts):
+        reverse_probe = probe_reverse_path(args.artifacts)
+        if reverse_probe is True:
             step.ok("reverse-path probe", "device ping reached the server")
+        elif reverse_probe is False:
+            log("WARNING: device-side ping did not receive a pong; "
+                "the app login audit will determine whether the route works")
         else:
-            log("WARNING: the device-side probe got no pong - the adb "
-                "reverse relay is broken; the app will not reach the server")
+            log("device-side reverse probe skipped; app login audit will "
+                "provide the end-to-end network proof")
 
         adb("install", "-r", "-t", args.apk, timeout=300)
         step.ok("apk install", args.apk)

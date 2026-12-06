@@ -2,6 +2,8 @@
 #define RESTAURANTWINDOW_H
 
 #include <QMainWindow>
+#include <QJsonObject>
+#include <QList>
 
 class QLineEdit;
 class QComboBox;
@@ -20,6 +22,7 @@ public:
     ~RestaurantWindow() override;
 
 private slots:
+    void onServerJsonReceived(const QJsonObject &response);
     void on_saveProfileButton_clicked();
     void on_addFoodButton_clicked();
     void on_editFoodButton_clicked();
@@ -33,6 +36,7 @@ private:
     void updateProfileView();
     void updateMenuView();
     void updateOrdersView();
+    void refreshOrdersFromServer();
     //! Rebuilds the chat tab's order picker from the current order list
     //! (v2.13: chat speaks per order, so a target has to be picked).
     void refreshChatOrders();
@@ -58,6 +62,10 @@ private:
 
     // orders tab
     QTableWidget *m_ordersTable = nullptr;
+    QList<QJsonObject> m_remoteOrders;
+    bool m_remoteOrdersLoaded = false;
+    int m_pendingStatusOrderId = -1;
+    QString m_pendingStatusValue;
     QPushButton *m_confirmOrderButton = nullptr;
     QPushButton *m_shipOrderButton = nullptr;
 

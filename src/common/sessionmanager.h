@@ -91,7 +91,7 @@ public:
     }
 
     //! Logout: the token becomes unusable immediately.
-    bool revoke(const QString &token) { return m_sessions.remove(token) > 0; }
+    bool revoke(const QString &token) { return bool(m_sessions.remove(token)); }
 
     //! Drops every session idle for more than the lifetime.  Called
     //! periodically by the server; returns the number of removals.

@@ -27,10 +27,15 @@ public:
     void setStatus(const QString &status);
     int orderId() const { return m_orderId; }
 
+protected:
+    //! v2.18: re-colour the steps when the theme switches live.
+    void changeEvent(QEvent *event) override;
+
 private:
     void rebuild(const QString &status, bool cancelled);
 
     int m_orderId = -1;
+    QString m_status;
     QLabel *m_titleLabel = nullptr;
     QList<QLabel *> m_stepIcons;
     QList<QLabel *> m_stepNames;

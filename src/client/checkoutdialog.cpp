@@ -1,43 +1,97 @@
 #include "checkoutdialog.h"
 #include "ui_checkoutdialog.h"
-#include "databasehandler.h"
-#include "shoppingcart.h"
 
+#include "databasehandler.h"
+#include "networkmanager.h"
+#include "shoppingcart.h"
+#include "uiformat.h"
+#include "uiicons.h"
+
+#include <QButtonGroup>
 #include <QCheckBox>
-#include <QComboBox>
 #include <QDateTimeEdit>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMessageBox>
+#include <QListWidget>
 #include <QPushButton>
+#include <QRadioButton>
+#include <QStyle>
+
+namespace {
+
+void repolish(QWidget *widget)
+{
+    widget->style()->unpolish(widget);
+    widget->style()->polish(widget);
+}
+
+} // namespace
 
 CheckoutDialog::CheckoutDialog(ShoppingCart *cart, int userId, DataBaseHandler *dbHandler,
                                QWidget *parent)
     : QDialog(parent), ui(new Ui::CheckoutDialog), m_dbHandler(dbHandler), m_userId(userId)
 {
     ui->setupUi(this);
+    resize(560, 740);
 
     // Persian captions for the standard buttons.
     if (auto *okButton = ui->buttonBox->button(QDialogButtonBox::Ok))
         okButton->setText(QStringLiteral("پرداخت و ثبت سفارش"));
-    if (auto *cancelButton = ui->buttonBox->button(QDialogButtonBox::Cancel))
+    if (auto *cancelButton = ui->buttonBox->button(QDialogButtonBox::Cancel)) {
         cancelButton->setText(QStringLiteral("انصراف"));
+        UiIcons::setStyleClass(cancelButton, QStringLiteral("ghost"));
+    }
 
+    const QString kitchen = cart->restaurantName();
+    ui->kitchenLabel->setText(
+        kitchen.isEmpty() ? QStringLiteral("بازبینی اقلام، کد تخفیف و روش پرداخت")
+                          : QStringLiteral("سفارش از «%1» — بازبینی اقلام و پرداخت").arg(kitchen));
+
+    // ---- receipt lines ----------------------------------------------------
     m_baseTotal = cart->getTotalPrice();
     const auto &items = cart->getItems();
     for (const CartItem &cartItem : items) {
-        ui->summaryListWidget->addItem(
-            QStringLiteral("%1 ×%2 — %3 تومان")
-                .arg(cartItem.foodData.value(QLatin1String("name")).toString())
-                .arg(cartItem.quantity)
-                .arg(cartItem.foodData.value(QLatin1String("price")).toDouble() *
-                     cartItem.quantity));
+        auto *row = new QWidget;
+        row->setObjectName(QStringLiteral("receiptRow"));
+        auto *rowLayout = new QHBoxLayout(row);
+        rowLayout->setContentsMargins(2, 4, 2, 4);
+        auto *name = new QLabel(QStringLiteral("%1  × %2")
+                                    .arg(cartItem.foodData.value(QLatin1String("name")).toString(),
+                                         UiFormat::persianNumber(cartItem.quantity)),
+                                row);
+        auto *lineTotal =
+            new QLabel(UiFormat::price(cartItem.foodData.value(QLatin1String("price")).toDouble() *
+                                       cartItem.quantity),
+                       row);
+        lineTotal->setProperty("uiClass", QStringLiteral("price"));
+        rowLayout->addWidget(name, 1);
+        rowLayout->addWidget(lineTotal);
+        auto *item = new QListWidgetItem(ui->summaryListWidget);
+        item->setSizeHint(QSize(0, 36));
+        ui->summaryListWidget->setItemWidget(item, row);
     }
+    ui->summaryListWidget->setMaximumHeight(qMin(220, 40 * int(items.size()) + 8));
+    ui->subtotalValue->setText(UiFormat::price(m_baseTotal));
+
+    // ---- payment option cards ---------------------------------------------
+    auto *paymentGroup = new QButtonGroup(this);
+    paymentGroup->addButton(ui->cashRadio, 0);
+    paymentGroup->addButton(ui->walletRadio, 1);
+    for (QWidget *option :
+         {static_cast<QWidget *>(ui->cashOption), static_cast<QWidget *>(ui->walletOption)})
+        option->setCursor(Qt::PointingHandCursor);
+    ui->cashOption->installEventFilter(this);
+    ui->walletOption->installEventFilter(this);
+    connect(paymentGroup, &QButtonGroup::idToggled, this, [this](int, bool checked) {
+        if (checked)
+            refreshTotals();
+    });
+    if (m_dbHandler && m_userId > 0)
+        m_walletBalance = m_dbHandler->getWalletBalance(m_userId); // local cache first
 
     connect(ui->applyCouponButton, &QPushButton::clicked, this, &CheckoutDialog::onApplyCoupon);
-    connect(ui->paymentCombo, &QComboBox::currentIndexChanged, this,
-            &CheckoutDialog::refreshTotals);
+    connect(ui->couponEdit, &QLineEdit::returnPressed, this, &CheckoutDialog::onApplyCoupon);
     connect(ui->buttonBox, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(ui->buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
@@ -60,7 +114,15 @@ CheckoutDialog::CheckoutDialog(ShoppingCart *cart, int userId, DataBaseHandler *
     // schedule row at its index parks the row right above the buttons.
     auto *vertical = static_cast<QVBoxLayout *>(ui->verticalLayout);
     vertical->insertLayout(vertical->indexOf(ui->buttonBox), scheduleRow);
+    vertical->insertStretch(vertical->indexOf(ui->buttonBox), 1);
     connect(m_scheduleCheck, &QCheckBox::toggled, this, &CheckoutDialog::onScheduleToggled);
+
+    // ---- live server answers ----------------------------------------------
+    NetworkManager &net = NetworkManager::instance();
+    connect(&net, &NetworkManager::jsonReceived, this, &CheckoutDialog::onServerJson);
+    if (net.isConnected() && net.hasSession() && m_userId > 0)
+        net.sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("get_wallet_balance")},
+                                 {QStringLiteral("user_id"), m_userId}});
 
     refreshTotals();
 }
@@ -70,10 +132,21 @@ CheckoutDialog::~CheckoutDialog()
     delete ui;
 }
 
+bool CheckoutDialog::eventFilter(QObject *watched, QEvent *event)
+{
+    // A click anywhere on an option card selects its radio button.
+    if (event->type() == QEvent::MouseButtonRelease) {
+        if (watched == ui->cashOption)
+            ui->cashRadio->setChecked(true);
+        else if (watched == ui->walletOption)
+            ui->walletRadio->setChecked(true);
+    }
+    return QDialog::eventFilter(watched, event);
+}
+
 QString CheckoutDialog::paymentMethod() const
 {
-    return (ui->paymentCombo->currentIndex() == 1) ? QStringLiteral("wallet")
-                                                   : QStringLiteral("cash");
+    return ui->walletRadio->isChecked() ? QStringLiteral("wallet") : QStringLiteral("cash");
 }
 
 QString CheckoutDialog::scheduledForIso() const
@@ -92,73 +165,162 @@ void CheckoutDialog::onScheduleToggled(bool checked)
 
 double CheckoutDialog::finalTotal() const
 {
-    return m_baseTotal - m_discount;
+    return qMax(0.0, m_baseTotal - m_discount);
+}
+
+void CheckoutDialog::setCouponState(const QString &message, bool ok)
+{
+    ui->discountLabel->setText(message);
+    ui->discountLabel->setProperty("uiClass", ok ? QStringLiteral("successText")
+                                                 : QStringLiteral("dangerText"));
+    repolish(ui->discountLabel);
+    ui->discountLabel->setVisible(!message.isEmpty());
+}
+
+void CheckoutDialog::clearCoupon()
+{
+    m_discount = 0.0;
+    m_couponId = -1;
+    m_couponCode.clear();
+    m_couponPending = false;
+    ui->couponEdit->setEnabled(true);
+    ui->couponEdit->clear();
+    ui->applyCouponButton->setText(QStringLiteral("اعمال کد"));
+    ui->applyCouponButton->setEnabled(true);
+    setCouponState(QString(), true);
+    refreshTotals();
 }
 
 void CheckoutDialog::onApplyCoupon()
 {
-    if (!m_dbHandler)
+    // Second click on an applied code removes it.
+    if (!m_couponCode.isEmpty() && !m_couponPending) {
+        clearCoupon();
         return;
+    }
 
     const QString code = ui->couponEdit->text().trimmed();
     if (code.isEmpty()) {
-        QMessageBox::information(this, QStringLiteral("کد تخفیف"),
-                                 QStringLiteral("ابتدا یک کد تخفیف وارد کنید."));
+        setCouponState(QStringLiteral("ابتدا یک کد تخفیف وارد کنید."), false);
+        return;
+    }
+    if (code.size() > 64) {
+        setCouponState(QStringLiteral("طول کد تخفیف بیش از حد مجاز است."), false);
         return;
     }
 
-    const CouponResult result = m_dbHandler->validateCoupon(code, m_baseTotal);
-    if (!result.ok) {
-        QMessageBox::warning(this, QStringLiteral("کد تخفیف"), result.message);
-        return;
-    }
-
-    m_discount = result.discount;
-    m_couponId = result.couponId;
     m_couponCode = code.toUpper();
-    ui->couponEdit->setEnabled(false);
-    ui->applyCouponButton->setEnabled(false);
-    refreshTotals();
+    m_discount = 0.0;
+    m_couponId = -1;
 
-    QMessageBox::information(this, QStringLiteral("کد تخفیف"), result.message);
+    NetworkManager &net = NetworkManager::instance();
+    if (net.isConnected() && net.hasSession()) {
+        // Read-only preview; the order transaction re-validates and
+        // consumes the code atomically.
+        m_couponPending = true;
+        ui->couponEdit->setEnabled(false);
+        ui->applyCouponButton->setEnabled(false);
+        setCouponState(QStringLiteral("در حال بررسی کد…"), true);
+        net.sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("validate_coupon")},
+                                 {QStringLiteral("code"), m_couponCode},
+                                 {QStringLiteral("total"), m_baseTotal}});
+        return;
+    }
+
+    // Offline: preview against the local cache only, and say so.
+    if (m_dbHandler) {
+        const CouponResult result = m_dbHandler->validateCoupon(m_couponCode, m_baseTotal);
+        if (result.ok) {
+            m_discount = result.discount;
+            m_couponId = result.couponId;
+            ui->couponEdit->setEnabled(false);
+            ui->applyCouponButton->setText(QStringLiteral("حذف کد"));
+            setCouponState(
+                QStringLiteral(
+                    "پیش‌نمایش محلی: %1 تخفیف — تأیید نهایی با سرور است.")
+                    .arg(UiFormat::price(m_discount)),
+                true);
+        } else {
+            setCouponState(result.message.isEmpty() ? QStringLiteral("کد تخفیف معتبر نیست.")
+                                                    : result.message,
+                           false);
+            m_couponCode.clear();
+        }
+    }
+    refreshTotals();
+}
+
+void CheckoutDialog::onServerJson(const QJsonObject &message)
+{
+    const QString command = message.value(QLatin1String("command")).toString();
+    if (command == QLatin1String("get_wallet_balance") &&
+        message.contains(QLatin1String("balance"))) {
+        m_walletBalance = message.value(QLatin1String("balance")).toDouble();
+        refreshTotals();
+        return;
+    }
+    if (command != QLatin1String("validate_coupon") || !m_couponPending)
+        return;
+
+    m_couponPending = false;
+    ui->applyCouponButton->setEnabled(true);
+    const QString serverMessage = message.value(QLatin1String("message")).toString().trimmed();
+    if (message.value(QLatin1String("ok")).toBool()) {
+        m_discount = message.value(QLatin1String("discount")).toDouble();
+        m_couponId = message.value(QLatin1String("coupon_id")).toInt();
+        ui->applyCouponButton->setText(QStringLiteral("حذف کد"));
+        setCouponState(
+            QStringLiteral("%1 — %2 تخفیف")
+                .arg(serverMessage.isEmpty() ? QStringLiteral("کد تخفیف اعمال شد") : serverMessage,
+                     UiFormat::price(m_discount)),
+            true);
+    } else {
+        m_couponCode.clear();
+        ui->couponEdit->setEnabled(true);
+        ui->couponEdit->selectAll();
+        ui->couponEdit->setFocus();
+        setCouponState(serverMessage.isEmpty() ? QStringLiteral("کد تخفیف معتبر نیست.")
+                                               : serverMessage,
+                       false);
+    }
+    refreshTotals();
 }
 
 void CheckoutDialog::refreshTotals()
 {
     const bool wallet = (paymentMethod() == QLatin1String("wallet"));
+    const double payable = finalTotal();
 
-    if (m_discount > 0)
-        ui->discountLabel->setText(QStringLiteral("تخفیف (%1): %2 تومان")
-                                       .arg(m_couponCode)
-                                       .arg(QString::number(m_discount, 'f', 0)));
-    ui->discountLabel->setVisible(m_discount > 0);
+    ui->discountValue->setText(QStringLiteral("− %1").arg(UiFormat::price(m_discount)));
+    ui->discountValue->setVisible(m_discount > 0.0);
+    ui->discountCaption->setVisible(m_discount > 0.0);
+    ui->finalPriceLabel->setText(UiFormat::price(payable));
 
-    double balance = 0.0;
-    if (wallet && m_dbHandler)
-        balance = m_dbHandler->getWalletBalance(m_userId);
-    ui->walletBalanceLabel->setText(
-        QStringLiteral("موجودی کیف پول: %1 تومان").arg(QString::number(balance, 'f', 0)));
-    ui->walletBalanceLabel->setVisible(wallet);
+    ui->cashOption->setProperty("selected", !wallet);
+    ui->walletOption->setProperty("selected", wallet);
+    repolish(ui->cashOption);
+    repolish(ui->walletOption);
 
-    ui->finalPriceLabel->setText(
-        QStringLiteral("مبلغ قابل پرداخت: %1 تومان").arg(QString::number(finalTotal(), 'f', 0)));
-
-    // Block the purchase when the wallet cannot cover the total.
-    const bool walletShort = wallet && (balance < finalTotal());
-    if (auto *okButton = ui->buttonBox->button(QDialogButtonBox::Ok)) {
-        okButton->setEnabled(!walletShort);
-        okButton->setToolTip(
-            walletShort ? QStringLiteral("موجودی کیف پول کافی نیست — ابتدا کیف پول را شارژ کنید.")
-                        : QString());
+    QString walletText = QStringLiteral("موجودی در سرور بررسی می‌شود");
+    bool insufficient = false;
+    if (m_walletBalance >= 0.0) {
+        walletText = QStringLiteral("موجودی: %1").arg(UiFormat::price(m_walletBalance));
+        insufficient = m_walletBalance + 0.5 < payable;
+        if (insufficient)
+            walletText += QStringLiteral(" — کافی نیست");
     }
-    if (walletShort) {
-        ui->walletBalanceLabel->setStyleSheet(
-            QStringLiteral("color: #d93025; font-size: 12px; font-weight: bold;"));
-        ui->walletBalanceLabel->setText(
-            QStringLiteral("هشدار: موجودی کافی نیست — لطفاً از پروفایل، کیف پول را شارژ کنید."));
-    } else {
-        ui->walletBalanceLabel->setStyleSheet(
-            QStringLiteral("color: %1; font-size: 12px;")
-                .arg(wallet ? QStringLiteral("#1e9e5b") : QStringLiteral("#888888")));
+    ui->walletHintLabel->setText(walletText);
+    ui->walletHintLabel->setProperty("uiClass", insufficient ? QStringLiteral("dangerText")
+                                                             : QStringLiteral("mutedLabel"));
+    repolish(ui->walletHintLabel);
+
+    if (auto *okButton = ui->buttonBox->button(QDialogButtonBox::Ok)) {
+        // The server stays authoritative; locally we only block the
+        // obviously failing case (known balance below the payable total)
+        // and a coupon check still in flight.
+        okButton->setEnabled(!(wallet && insufficient) && !m_couponPending);
+        okButton->setText(QStringLiteral("پرداخت %1").arg(UiFormat::price(payable)));
+        okButton->setToolTip(QStringLiteral(
+            "موجودی و کد تخفیف هنگام ثبت سفارش در سرور نهایی می‌شوند."));
     }
 }

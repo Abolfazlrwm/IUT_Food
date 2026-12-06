@@ -142,6 +142,31 @@ private slots:
         QCOMPARE(db.planFoodIds(kitchen, 0), QSet<int>({1}));
     }
 
+    //! A restaurant cannot publish another restaurant's food in its plan.
+    void rejectsFoodOwnedByAnotherRestaurant()
+    {
+        auto &db = DataBaseHandler::instance();
+        const int kitchen = restaurantId();
+        QVERIFY(db.replaceMealPlan(kitchen, QHash<int, QList<int>>{{0, {1}}}));
+
+        QVERIFY(db.registerRestaurant(QStringLiteral("other_kitchen"), QStringLiteral("pw"),
+                                      QStringLiteral("Other Kitchen"), QStringLiteral("cafe"),
+                                      QStringLiteral("Tehran"), 1));
+        const int otherKitchen = db.getUserId(QStringLiteral("other_kitchen"));
+        QVERIFY(otherKitchen > 0);
+        QVERIFY(db.approveRestaurant(otherKitchen));
+        QVERIFY(db.addFoodItem(otherKitchen, QStringLiteral("Other Dish"), 75'000.0,
+                               QStringLiteral("not ours")));
+        QSqlQuery foodQuery;
+        QVERIFY(foodQuery.exec(
+            QStringLiteral("SELECT id FROM foods WHERE restaurant_id = %1").arg(otherKitchen)));
+        QVERIFY(foodQuery.next());
+        const int foreignFoodId = foodQuery.value(0).toInt();
+
+        QVERIFY(!db.replaceMealPlan(kitchen, QHash<int, QList<int>>{{1, {foreignFoodId}}}));
+        QCOMPARE(db.planFoodIds(kitchen, 0), QSet<int>({1}));
+    }
+
     //! The exact check place_order runs: every dish of the cart must be
     //! on the day's plan, otherwise the reservation is refused.
     void offPlanCartDetection()

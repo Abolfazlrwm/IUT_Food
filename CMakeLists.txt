@@ -102,6 +102,7 @@ set(IUT_CLIENT_LIB_SOURCES
     src/client/client.cpp        src/client/client.h        src/client/client.ui
     src/client/profilepanel.cpp  src/client/profilepanel.h
     src/client/restaurant.cpp    src/client/restaurant.h
+    src/client/restaurantcard.cpp src/client/restaurantcard.h
     src/client/restaurantwindow.cpp src/client/restaurantwindow.h
     src/client/adminpanel.cpp    src/client/adminpanel.h
     src/client/networkmanager.cpp src/client/networkmanager.h
@@ -118,6 +119,9 @@ set(IUT_CLIENT_LIB_SOURCES
     src/client/restaurantitemwidget.cpp src/client/restaurantitemwidget.h src/client/restaurantitemwidget.ui
     src/client/notificationsound.cpp src/client/notificationsound.h
     src/client/thememanager.cpp  src/client/thememanager.h
+    src/client/toast.cpp         src/client/toast.h
+    src/client/uiformat.h
+    src/client/uiicons.h
 )
 
 if (IUT_HAVE_VOICE_SEARCH)

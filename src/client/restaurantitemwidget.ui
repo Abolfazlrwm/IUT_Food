@@ -2,12 +2,13 @@
 <ui version="4.0">
  <class>RestaurantItemWidget</class>
  <widget class="QWidget" name="RestaurantItemWidget">
+  <property name="minimumSize"><size><width>0</width><height>76</height></size></property>
   <property name="geometry">
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>440</width>
-    <height>64</height>
+    <width>560</width>
+    <height>88</height>
    </rect>
   </property>
   <property name="windowTitle">

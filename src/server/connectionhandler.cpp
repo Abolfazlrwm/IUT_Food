@@ -529,11 +529,11 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             response[QLatin1String("success")] = m_dbHandler->deleteFoodItem(foodId);
         sendJson(response);
     } else if (command == QLatin1String("get_orders_for_restaurant")) {
-        const int restaurantId = request.value(QLatin1String("restaurant_id")).toInt();
-        if (session.role != QLatin1String("restaurant") || restaurantId != session.userId) {
-            forbid(response, "You can only read your own restaurant's orders.");
+        if (session.role != QLatin1String("restaurant")) {
+            forbid(response, "Restaurant role required.");
             return;
         }
+        const int restaurantId = session.userId;
         QJsonArray data;
         QSqlQuery query = m_dbHandler->getOrdersForRestaurant(restaurantId);
         while (query.next()) {
@@ -557,23 +557,35 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
     } else if (command == QLatin1String("update_order_status")) {
         const int orderId = request.value(QLatin1String("order_id")).toInt();
         const QString newStatus = request.value(QLatin1String("new_status")).toString();
-
-        // Ownership: admins may steer any order; a restaurant only its
-        // own; a customer only confirms/cancels an order it placed.
-        bool allowed = isAdmin;
-        if (!allowed && session.role == QLatin1String("restaurant"))
-            allowed = orderBelongsToRestaurant(orderId, session.userId);
-        if (!allowed && session.role == QLatin1String("customer")) {
-            QSqlQuery details = m_dbHandler->getOrderDetails(orderId);
-            allowed = details.next() &&
-                      details.value(QStringLiteral("customer_id")).toInt() == session.userId;
+        QSqlQuery details = m_dbHandler->getOrderDetails(orderId);
+        if (!details.next()) {
+            response[QLatin1String("success")] = false;
+            response[QLatin1String("error")] = QLatin1String("order_not_found");
+            sendJson(response);
+            return;
         }
-        if (!allowed) {
+
+        const int ownerId = session.role == QLatin1String("restaurant")
+                                ? details.value(QStringLiteral("restaurant_id")).toInt()
+                                : details.value(QStringLiteral("customer_id")).toInt();
+        if (!isAdmin && ownerId != session.userId) {
             forbid(response, "This order does not belong to your session.");
             return;
         }
 
-        response[QLatin1String("success")] = m_dbHandler->updateOrderStatus(orderId, newStatus);
+        const QString currentStatus = details.value(QStringLiteral("status")).toString();
+        details.finish();
+        if (!OrderStatus::isAllowedTransition(session.role, currentStatus, newStatus)) {
+            response[QLatin1String("success")] = false;
+            response[QLatin1String("error")] = QLatin1String("invalid_status_transition");
+            sendJson(response);
+            return;
+        }
+
+        // Local-first clients may already have written the same status to
+        // their shared DB. Treat that exact state as an idempotent mirror.
+        response[QLatin1String("success")] =
+            (currentStatus == newStatus) || m_dbHandler->updateOrderStatus(orderId, newStatus);
         sendJson(response);
         if (response.value(QLatin1String("success")).toBool())
             emit orderStatusChanged(orderId, newStatus, this);
@@ -581,47 +593,210 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
 
     // ------------------------- customer commands ------------------------
     else if (command == QLatin1String("get_wallet_balance") ||
+             command == QLatin1String("get_wallet_transactions") ||
              command == QLatin1String("charge_wallet") ||
              command == QLatin1String("pay_from_wallet")) {
-        const int userId = request.value(QLatin1String("user_id")).toInt();
-        if (userId != session.userId) {
-            forbid(response, "Wallet access is limited to the session's own user.");
-            return;
-        }
+        // Derive the wallet owner exclusively from the authenticated session.
+        const int userId = session.userId;
         if (command == QLatin1String("get_wallet_balance")) {
             response[QLatin1String("balance")] = m_dbHandler->getWalletBalance(userId);
+        } else if (command == QLatin1String("get_wallet_transactions")) {
+            QJsonArray transactions;
+            QSqlQuery query = m_dbHandler->getWalletTransactions(userId);
+            while (query.next()) {
+                transactions.append(QJsonObject{
+                    {QStringLiteral("amount"), query.value(QStringLiteral("amount")).toDouble()},
+                    {QStringLiteral("kind"), query.value(QStringLiteral("kind")).toString()},
+                    {QStringLiteral("order_id"), query.value(QStringLiteral("order_id")).toInt()},
+                    {QStringLiteral("created_at"),
+                     query.value(QStringLiteral("created_at")).toString()}});
+            }
+            response[QLatin1String("success")] = true;
+            response[QLatin1String("data")] = transactions;
         } else if (command == QLatin1String("charge_wallet")) {
-            const double amount = request.value(QLatin1String("amount")).toDouble();
-            response[QLatin1String("success")] = m_dbHandler->chargeWallet(
-                userId, amount, request.value(QLatin1String("note")).toString());
-            // v2.5: money in, money out - both directions are audited.
-            if (response.value(QLatin1String("success")).toBool())
-                AUDIT(QStringLiteral("wallet_topup"), session.username,
-                      QJsonObject({{QStringLiteral("amount"), amount},
-                                   {QStringLiteral("ip"), peerAddress()}}));
+            // A client cannot mint wallet credit. Top-ups need a verified
+            // payment-provider callback; the old command accepted any amount.
+            response[QLatin1String("success")] = false;
+            response[QLatin1String("error")] = QLatin1String("verified_payment_required");
+            response[QLatin1String("message")] =
+                QLatin1String("Wallet top-ups require a verified payment.");
         } else {
-            const double amount = request.value(QLatin1String("amount")).toDouble();
-            response[QLatin1String("success")] = m_dbHandler->payFromWallet(
-                userId, amount, request.value(QLatin1String("order_id")).toInt());
-            if (response.value(QLatin1String("success")).toBool())
-                AUDIT(QStringLiteral("wallet_paid"), session.username,
-                      QJsonObject({{QStringLiteral("amount"), amount},
-                                   {QStringLiteral("order_id"),
-                                    request.value(QLatin1String("order_id")).toInt()},
-                                   {QStringLiteral("ip"), peerAddress()}}));
+            // Wallet debits are coupled to order creation below so the amount,
+            // owner and order id cannot be chosen independently by a client.
+            response[QLatin1String("success")] = false;
+            response[QLatin1String("error")] = QLatin1String("order_payment_required");
+            response[QLatin1String("message")] =
+                QLatin1String("Wallet payment must be part of a validated order.");
         }
         sendJson(response);
+    } else if (command == QLatin1String("get_my_orders")) {
+        if (session.role != QLatin1String("customer")) {
+            forbid(response, "Customer role required.");
+            return;
+        }
+        QJsonArray orders;
+        QSqlQuery query = m_dbHandler->getOrdersForCustomer(session.userId);
+        while (query.next()) {
+            const int orderId = query.value(QStringLiteral("id")).toInt();
+            QJsonObject order;
+            order[QLatin1String("id")] = orderId;
+            order[QLatin1String("restaurant_id")] =
+                query.value(QStringLiteral("restaurant_id")).toInt();
+            order[QLatin1String("restaurant_name")] =
+                query.value(QStringLiteral("restaurant_name")).toString();
+            order[QLatin1String("status")] = query.value(QStringLiteral("status")).toString();
+            order[QLatin1String("total_price")] =
+                query.value(QStringLiteral("total_price")).toDouble();
+            order[QLatin1String("created_at")] =
+                query.value(QStringLiteral("created_at")).toString();
+            order[QLatin1String("review_submitted")] =
+                query.value(QStringLiteral("review_submitted")).toInt() == 1;
+            order[QLatin1String("discount")] = query.value(QStringLiteral("discount")).toDouble();
+            order[QLatin1String("coupon_code")] =
+                query.value(QStringLiteral("coupon_code")).toString();
+            order[QLatin1String("payment_method")] =
+                query.value(QStringLiteral("payment_method")).toString();
+            order[QLatin1String("scheduled_for")] =
+                query.value(QStringLiteral("scheduled_for")).toString();
+
+            QJsonArray orderItems;
+            QSqlQuery itemQuery = m_dbHandler->getOrderItems(orderId);
+            while (itemQuery.next()) {
+                orderItems.append(QJsonObject{
+                    {QStringLiteral("food_id"), itemQuery.value(QStringLiteral("food_id")).toInt()},
+                    {QStringLiteral("food_name"),
+                     itemQuery.value(QStringLiteral("food_name")).toString()},
+                    {QStringLiteral("quantity"),
+                     itemQuery.value(QStringLiteral("quantity")).toInt()},
+                    {QStringLiteral("price_per_item"),
+                     itemQuery.value(QStringLiteral("price_per_item")).toDouble()}});
+            }
+            order[QLatin1String("items")] = orderItems;
+            orders.append(order);
+        }
+        response[QLatin1String("success")] = true;
+        response[QLatin1String("data")] = orders;
+        sendJson(response);
     } else if (command == QLatin1String("place_order")) {
-        // The session, not the client, decides whose order this is.
-        if (request.value(QLatin1String("customer_id")).toInt() != session.userId) {
-            forbid(response, "Orders can only be placed for the signed-in customer.");
+        // Only a customer session may place an order. Never trust a client-supplied
+        // customer id, price, food name or payment method.
+        if (session.role != QLatin1String("customer")) {
+            forbid(response, "Only the signed-in customer can place an order.");
             return;
         }
 
-        // The server (not the client) assigns the id and timestamps.
-        QJsonObject orderData = request;
-        orderData.remove(QLatin1String("command"));
-        orderData.remove(QLatin1String("token"));
+        const QString requestId = request.value(QLatin1String("request_id")).toString().trimmed();
+        if (!requestId.isEmpty()) {
+            QSqlQuery previous = m_dbHandler->getOrderByRequestId(session.userId, requestId);
+            if (!previous.isActive()) {
+                response[QLatin1String("success")] = false;
+                response[QLatin1String("error")] = QLatin1String("idempotency_lookup_failed");
+                sendJson(response);
+                return;
+            }
+            if (previous.next()) {
+                response[QLatin1String("success")] = true;
+                response[QLatin1String("order_id")] = previous.value(QStringLiteral("id")).toInt();
+                response[QLatin1String("total_price")] =
+                    previous.value(QStringLiteral("total_price")).toDouble();
+                response[QLatin1String("status")] =
+                    previous.value(QStringLiteral("status")).toString();
+                const QString previousSchedule =
+                    previous.value(QStringLiteral("scheduled_for")).toString();
+                if (!previousSchedule.isEmpty())
+                    response[QLatin1String("scheduled_for")] = previousSchedule;
+                previous.finish();
+                sendJson(response);
+                return;
+            }
+            previous.finish();
+        }
+
+        const int restaurantId = request.value(QLatin1String("restaurant_id")).toInt();
+        if (!m_dbHandler->validateRestaurant(restaurantId)) {
+            response[QLatin1String("success")] = false;
+            response[QLatin1String("error")] = QLatin1String("invalid_restaurant");
+            sendJson(response);
+            return;
+        }
+
+        QString paymentMethod = request.value(QLatin1String("payment_method")).toString().trimmed();
+        if (paymentMethod.isEmpty())
+            paymentMethod = QStringLiteral("cash");
+        if (paymentMethod != QLatin1String("cash") && paymentMethod != QLatin1String("wallet")) {
+            response[QLatin1String("success")] = false;
+            response[QLatin1String("error")] = QLatin1String("invalid_payment_method");
+            sendJson(response);
+            return;
+        }
+
+        // Rebuild the cart from the authoritative menu. The client's totals,
+        // names and unit prices are display data only and are never persisted.
+        const QJsonArray requestedItems = request.value(QLatin1String("items")).toArray();
+        if (requestedItems.isEmpty() || requestedItems.size() > 50) {
+            response[QLatin1String("success")] = false;
+            response[QLatin1String("error")] = QLatin1String("invalid_items");
+            sendJson(response);
+            return;
+        }
+
+        QHash<int, FoodItem> menuById;
+        for (const FoodItem &food : m_dbHandler->getMenuForRestaurant(restaurantId))
+            menuById.insert(food.id, food);
+
+        QJsonArray itemsJson;
+        QMap<int, CartItem> items;
+        QSet<int> seenFoodIds;
+        double total = 0.0;
+        for (const QJsonValue &value : requestedItems) {
+            if (!value.isObject()) {
+                response[QLatin1String("success")] = false;
+                response[QLatin1String("error")] = QLatin1String("invalid_items");
+                sendJson(response);
+                return;
+            }
+            const QJsonObject submitted = value.toObject();
+            const int foodId = submitted.value(QLatin1String("id")).toInt();
+            const int quantity = submitted.value(QLatin1String("quantity")).toInt();
+            if (foodId <= 0 || quantity < 1 || quantity > 99 || seenFoodIds.contains(foodId) ||
+                !menuById.contains(foodId)) {
+                response[QLatin1String("success")] = false;
+                response[QLatin1String("error")] = QLatin1String("invalid_items");
+                sendJson(response);
+                return;
+            }
+
+            seenFoodIds.insert(foodId);
+            const FoodItem food = menuById.value(foodId);
+            if (food.price <= 0 || food.price > 1.0e12) {
+                response[QLatin1String("success")] = false;
+                response[QLatin1String("error")] = QLatin1String("invalid_menu_price");
+                sendJson(response);
+                return;
+            }
+            total += food.price * quantity;
+            QJsonObject canonicalItem{{QStringLiteral("id"), food.id},
+                                      {QStringLiteral("name"), food.name},
+                                      {QStringLiteral("price"), food.price},
+                                      {QStringLiteral("quantity"), quantity}};
+            itemsJson.append(canonicalItem);
+            CartItem item;
+            item.foodData = canonicalItem;
+            item.quantity = quantity;
+            items.insert(food.id, item);
+        }
+        if (!(total > 0.0) || total > 1.0e14) {
+            response[QLatin1String("success")] = false;
+            response[QLatin1String("error")] = QLatin1String("invalid_total");
+            sendJson(response);
+            return;
+        }
+
+        // The server (not the client) assigns all authoritative order fields.
+        QJsonObject orderData;
+        orderData[QLatin1String("restaurant_id")] = restaurantId;
+        orderData[QLatin1String("customer_id")] = session.userId;
+        orderData[QLatin1String("payment_method")] = paymentMethod;
         orderData[QLatin1String("status")] = QString(OrderStatus::Pending);
         orderData[QLatin1String("created_at")] =
             QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd hh:mm:ss"));
@@ -633,9 +808,7 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         QString scheduledFor;
         const QString rawSchedule =
             request.value(QLatin1String("scheduled_for")).toString().trimmed();
-        // The items come along on every place_order; parsed once, used
-        // by the plan check below and by the persistence afterwards.
-        const QJsonArray itemsJson = request.value(QLatin1String("items")).toArray();
+        // itemsJson already contains the server-validated, canonical cart.
         if (!rawSchedule.isEmpty()) {
             const ReservationCheck reservation =
                 validateReservation(QDateTime::currentDateTime(), rawSchedule);
@@ -678,74 +851,40 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             }
         }
 
-        // Optional coupon: validated + consumed server-side, the discount
-        // is stored with the order so every dashboard sees the same number.
+        // Coupon validation, canonical pricing, order creation, item snapshots,
+        // wallet debit and coupon consumption are committed as one DB transaction.
         const QString couponCode = request.value(QLatin1String("coupon_code")).toString().trimmed();
-        double total = orderData.value(QLatin1String("total_price")).toDouble();
-        if (!couponCode.isEmpty()) {
-            const CouponResult coupon = m_dbHandler->validateCoupon(couponCode, total);
-            if (!coupon.ok) {
-                response[QLatin1String("success")] = false;
-                response[QLatin1String("error")] = coupon.message;
-                sendJson(response);
-                return;
-            }
-            orderData[QLatin1String("discount")] = coupon.discount;
-            orderData[QLatin1String("coupon_code")] = couponCode;
-            total -= coupon.discount;
-        }
-        orderData[QLatin1String("total_price")] = total;
+        orderData[QLatin1String("coupon_code")] = couponCode;
 
-        const int orderId = m_dbHandler->createNewOrder(orderData);
-        if (orderId <= 0) {
-            response[QLatin1String("success")] = false;
-            sendJson(response);
-            return;
-        }
+        int orderId = -1;
+        double finalTotal = 0.0;
+        QString checkoutError;
+        const bool committed = m_dbHandler->placeOrderAtomically(
+            orderData, items, session.userId, requestId, &orderId, &finalTotal, &checkoutError);
 
-        QMap<int, CartItem> items;
-        for (const QJsonValue &val : itemsJson) {
-            const QJsonObject obj = val.toObject();
-            CartItem item;
-            item.foodData = obj;
-            item.quantity = obj.value(QLatin1String("quantity")).toInt();
-            items.insert(obj.value(QLatin1String("id")).toInt(), item);
-        }
+        response[QLatin1String("success")] = committed;
+        response[QLatin1String("order_id")] = committed ? orderId : -1;
+        if (committed) {
+            response[QLatin1String("total_price")] = finalTotal;
+            QSqlQuery savedOrder = m_dbHandler->getOrderDetails(orderId);
+            if (savedOrder.next())
+                response[QLatin1String("status")] =
+                    savedOrder.value(QStringLiteral("status")).toString();
+            savedOrder.finish();
+            if (!scheduledFor.isEmpty())
+                response[QLatin1String("scheduled_for")] = scheduledFor;
 
-        const bool itemsSaved = m_dbHandler->addOrderItems(orderId, items);
-        response[QLatin1String("success")] = itemsSaved;
-        response[QLatin1String("order_id")] = orderId;
-        response[QLatin1String("total_price")] = total;
-        if (!scheduledFor.isEmpty())
-            response[QLatin1String("scheduled_for")] = scheduledFor;
-        if (itemsSaved) {
             QJsonObject auditExtra{{QStringLiteral("order_id"), orderId},
-                                   {QStringLiteral("total"), total},
+                                   {QStringLiteral("total"), finalTotal},
                                    {QStringLiteral("ip"), peerAddress()}};
             if (!couponCode.isEmpty())
                 auditExtra[QStringLiteral("coupon")] = couponCode;
             if (!scheduledFor.isEmpty())
                 auditExtra[QStringLiteral("scheduled_for")] = scheduledFor;
             AUDIT(QStringLiteral("order_placed"), session.username, auditExtra);
-        }
-
-        // Wallet payment: atomic deduction, the order is marked cancelled
-        // when the balance turned out to be insufficient.
-        if (itemsSaved && orderData.value(QLatin1String("payment_method")).toString() ==
-                              QLatin1String("wallet")) {
-            if (!m_dbHandler->payFromWallet(session.userId, total, orderId)) {
-                m_dbHandler->updateOrderStatus(orderId, QString(OrderStatus::Cancelled));
-                response[QLatin1String("success")] = false;
-                response[QLatin1String("error")] = QStringLiteral("موجودی کیف پول کافی نیست.");
-            } else if (!couponCode.isEmpty()) {
-                const int couponId = m_dbHandler->findCouponId(couponCode);
-                if (couponId > 0)
-                    m_dbHandler->consumeCoupon(couponId);
-            }
-        } else if (itemsSaved && !couponCode.isEmpty()) {
-            const int couponId = m_dbHandler->findCouponId(couponCode);
-            if (couponId > 0)
-                m_dbHandler->consumeCoupon(couponId);
+        } else {
+            response[QLatin1String("error")] = checkoutError;
+            response[QLatin1String("message")] = checkoutError;
         }
         sendJson(response);
     } else if (command == QLatin1String("submit_review")) {
@@ -760,6 +899,7 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         }
 
         int restaurantId = details.value(QStringLiteral("restaurant_id")).toInt();
+        details.finish();
         const int customerId = session.userId;
 
         const bool ok =

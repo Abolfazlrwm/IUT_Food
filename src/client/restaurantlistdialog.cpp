@@ -8,6 +8,7 @@
 #include "restaurantdelegate.h"
 #include "restaurantmodel.h"
 #include "thememanager.h"
+#include "uiicons.h"
 
 #ifdef IUT_HAVE_VOICE_SEARCH
 #include "voicesearchdialog.h"
@@ -33,8 +34,15 @@ RestaurantListDialog::RestaurantListDialog(const QString &name, const QString &t
       m_typeFilter(type), m_locationFilter(location), m_userId(userId)
 {
     ui->setupUi(this);
-    if (auto *closeButton = ui->buttonBox->button(QDialogButtonBox::Close))
+    setWindowTitle(
+        m_nameFilter.trimmed().isEmpty()
+            ? QStringLiteral("رستوران‌ها")
+            : QStringLiteral("نتایج جست‌وجوی «%1»").arg(m_nameFilter.trimmed()));
+    resize(660, 720);
+    if (auto *closeButton = ui->buttonBox->button(QDialogButtonBox::Close)) {
         closeButton->setText(QStringLiteral("بستن"));
+        UiIcons::setStyleClass(closeButton, QStringLiteral("ghost"));
+    }
     connect(ui->buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(ui->buttonBox, &QDialogButtonBox::accepted, this, &QDialog::accept);
 
@@ -86,6 +94,9 @@ RestaurantListDialog::RestaurantListDialog(const QString &name, const QString &t
     ui->restaurantListView->setModel(m_model);
     ui->restaurantListView->setItemDelegate(new RestaurantDelegate(this));
     ui->restaurantListView->setSelectionMode(QAbstractItemView::SingleSelection);
+    ui->restaurantListView->setMouseTracking(true); // hover highlight in the delegate
+    ui->restaurantListView->setCursor(Qt::PointingHandCursor);
+    ui->restaurantListView->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     connect(m_searchEdit, &QLineEdit::textChanged, m_model, &RestaurantModel::setNameFilter);
 
     connect(ui->restaurantListView, &QListView::clicked, this,
@@ -100,10 +111,15 @@ RestaurantListDialog::RestaurantListDialog(const QString &name, const QString &t
     auto *box = qobject_cast<QVBoxLayout *>(layout());
     const int listRow = box->indexOf(ui->restaurantListView);
     m_foodHeader = new QLabel(this);
-    m_foodHeader->setStyleSheet(QStringLiteral("font-weight: bold;"));
+    m_foodHeader->setObjectName(QStringLiteral("sectionTitle"));
     m_foodHeader->setVisible(false);
     box->insertWidget(listRow + 1, m_foodHeader);
     m_foodList = new QListWidget(this);
+    m_foodList->setProperty("uiClass", QStringLiteral("cardList"));
+    m_foodList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_foodList->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    m_foodList->setSelectionMode(QAbstractItemView::NoSelection);
+    m_foodList->setFocusPolicy(Qt::NoFocus);
     m_foodList->setVisible(false);
     box->insertWidget(listRow + 2, m_foodList);
     connect(m_searchEdit, &QLineEdit::textChanged, this, &RestaurantListDialog::applyDishFilter);

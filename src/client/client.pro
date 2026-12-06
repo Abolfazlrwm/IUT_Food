@@ -30,6 +30,7 @@ SOURCES += \
     ordertrackerdialog.cpp \
     profilepanel.cpp \
     restaurant.cpp \
+    restaurantcard.cpp \
     restaurantdelegate.cpp \
     restaurantitemwidget.cpp \
     restaurantlistdialog.cpp \
@@ -38,6 +39,7 @@ SOURCES += \
     shoppingcart.cpp \
     shoppingcartpopup.cpp \
     thememanager.cpp \
+    toast.cpp \
     ../common/databasehandler.cpp \
     ../common/demodata.cpp \
     ../common/user.cpp
@@ -56,6 +58,7 @@ HEADERS += \
     ordertrackerdialog.h \
     profilepanel.h \
     restaurant.h \
+    restaurantcard.h \
     restaurantdelegate.h \
     restaurantitemwidget.h \
     restaurantlistdialog.h \
@@ -64,6 +67,9 @@ HEADERS += \
     shoppingcart.h \
     shoppingcartpopup.h \
     thememanager.h \
+    toast.h \
+    uiformat.h \
+    uiicons.h \
     ../common/databasehandler.h \
     ../common/csvwriter.h \
     ../common/demodata.h \

@@ -28,6 +28,7 @@
 #include "profilepanel.h"
 #include "restaurantlistdialog.h"
 #include "shoppingcart.h"
+#include "shoppingcartpopup.h"
 #include "thememanager.h"
 #include "version.h"
 
@@ -100,14 +101,14 @@ int main(int argc, char *argv[])
     LoginDialog login(LoginDialog::Mode::Customer);
 
     Client clientArea(demoUserId, QStringLiteral("demo_customer"), &db);
-    clientArea.resize(1000, 640);
+    clientArea.resize(1180, 780);
 
     RestaurantListDialog restaurantList(QString(), QString(), QString(), &db, demoUserId);
-    restaurantList.resize(540, 500);
+    restaurantList.resize(660, 640);
 
     MenuDialog menu(db.getUserId(QStringLiteral("kebab_hafez")),
                     QStringLiteral("کباب‌سرای حافظ"), &db, demoUserId);
-    menu.resize(500, 480);
+    menu.resize(720, 680);
 
     // Cart with two demo dishes for the checkout shot.
     QJsonObject kabab;
@@ -115,6 +116,7 @@ int main(int argc, char *argv[])
     kabab[QLatin1String("name")] = QStringLiteral("چلوکباب کوبیده");
     kabab[QLatin1String("price")] = 250000.0;
     kabab[QLatin1String("restaurant_id")] = db.getUserId(QStringLiteral("kebab_hafez"));
+    kabab[QLatin1String("restaurant_name")] = QStringLiteral("کباب‌سرای حافظ");
     QJsonObject doogh;
     doogh[QLatin1String("id")] = 4;
     doogh[QLatin1String("name")] = QStringLiteral("دوغ آبعلی");
@@ -125,6 +127,7 @@ int main(int argc, char *argv[])
     cart->addItem(doogh, 1);
 
     CheckoutDialog checkout(cart, demoUserId, &db);
+    ShoppingCartPopup cartPopup; // v2.18: the editable basket
 
     ProfilePanel profile(&db, demoUserId, QStringLiteral("demo_customer"));
     if (auto *nav = profile.findChild<QListWidget *>())
@@ -151,17 +154,15 @@ int main(int argc, char *argv[])
         showGrabHide(&checkout, QStringLiteral("06_checkout"));
         showGrabHide(&profile, QStringLiteral("07_profile_wallet"));
         showGrabHide(&tracker, QStringLiteral("08_tracking"));
+        showGrabHide(&cartPopup, QStringLiteral("16_cart_popup"));
         // admin waits for the network pass below
     });
 
     // ---- admin after data arrives, then the health tab, then dark -------
     QTimer::singleShot(3000, [&]() {
         // Make sure the admin console advertises the live connection.
-        const auto labels = admin.findChildren<QLabel *>();
-        for (QLabel *label : labels) {
-            if (label->text().contains(QStringLiteral("اتصال")))
-                label->setText(QStringLiteral("🟢 متصل به سرور"));
-        }
+        if (auto *status = admin.findChild<QLabel *>(QStringLiteral("connectionStatus")))
+            status->setText(QStringLiteral("🟢 متصل به سرور"));
         showGrabHide(&admin, QStringLiteral("09_admin"));
 
         // v2.6: give the server-health tab its own round-trip (the tab
@@ -182,6 +183,8 @@ int main(int argc, char *argv[])
                 showGrabHide(&launcher, QStringLiteral("10_launcher_dark"));
                 showGrabHide(&clientArea, QStringLiteral("11_client_dark"));
                 showGrabHide(&checkout, QStringLiteral("12_checkout_dark"));
+                showGrabHide(&menu, QStringLiteral("17_menu_dark"));
+                showGrabHide(&tracker, QStringLiteral("18_tracking_dark"));
 
 #ifdef IUT_HAVE_VOICE_SEARCH
                 // v2.16: the voice-search dialog in its two honest states

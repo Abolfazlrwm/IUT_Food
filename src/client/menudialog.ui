@@ -1,37 +1,36 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ui version="4.0">
  <class>MenuDialog</class>
- <widget class="QWidget" name="MenuDialog">
-  <property name="geometry">
-   <rect>
-    <x>0</x>
-    <y>0</y>
-    <width>480</width>
-    <height>420</height>
-   </rect>
-  </property>
-  <property name="windowTitle">
-   <string>منوی رستوران</string>
-  </property>
-  <property name="layoutDirection">
-   <enum>Qt::LayoutDirection::RightToLeft</enum>
-  </property>
+ <widget class="QDialog" name="MenuDialog">
+  <property name="geometry"><rect><x>0</x><y>0</y><width>720</width><height>640</height></rect></property>
+  <property name="windowTitle"><string>منوی رستوران</string></property>
+  <property name="layoutDirection"><enum>Qt::LayoutDirection::RightToLeft</enum></property>
+  <!-- v2.18: header card, search, dish cards and the cart bar are
+       assembled in MenuDialog's constructor around this list. -->
   <layout class="QVBoxLayout" name="verticalLayout">
+   <property name="leftMargin"><number>24</number></property>
+   <property name="topMargin"><number>22</number></property>
+   <property name="rightMargin"><number>24</number></property>
+   <property name="bottomMargin"><number>20</number></property>
+   <property name="spacing"><number>14</number></property>
    <item>
     <widget class="QLabel" name="restaurantNameLabel">
-     <property name="text">
-      <string>TextLabel</string>
-     </property>
+     <property name="text"><string>TextLabel</string></property>
+     <property name="uiClass" stdset="0"><string>pageTitle</string></property>
     </widget>
    </item>
    <item>
-    <widget class="QListWidget" name="menuListWidget"/>
+    <widget class="QListWidget" name="menuListWidget">
+     <property name="uiClass" stdset="0"><string>cardList</string></property>
+     <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum></property>
+     <property name="verticalScrollMode"><enum>QAbstractItemView::ScrollMode::ScrollPerPixel</enum></property>
+     <property name="selectionMode"><enum>QAbstractItemView::SelectionMode::NoSelection</enum></property>
+     <property name="focusPolicy"><enum>Qt::FocusPolicy::NoFocus</enum></property>
+    </widget>
    </item>
    <item>
     <widget class="QDialogButtonBox" name="buttonBox">
-     <property name="standardButtons">
-      <set>QDialogButtonBox::StandardButton::Close</set>
-     </property>
+     <property name="standardButtons"><set>QDialogButtonBox::StandardButton::Close</set></property>
     </widget>
    </item>
   </layout>
