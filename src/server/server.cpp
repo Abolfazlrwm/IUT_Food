@@ -18,10 +18,15 @@ Server::Server(DataBaseHandler *dbHandler, QObject *parent)
     m_stats.startedAtMs = QDateTime::currentMSecsSinceEpoch();
 
     // Reap expired sessions every minute so abandoned logins cannot
-    // accumulate even when no request ever touches them again.
+    // accumulate even when no request ever touches them again.  v2.18:
+    // the login throttle is pruned on the same tick - every username an
+    // attacker tried used to stay in its table for the process lifetime.
     auto *sweeper = new QTimer(this);
-    connect(sweeper, &QTimer::timeout, this,
-            [this] { m_sessions.sweep(QDateTime::currentMSecsSinceEpoch()); });
+    connect(sweeper, &QTimer::timeout, this, [this] {
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        m_sessions.sweep(now);
+        m_loginThrottle.prune(now);
+    });
     sweeper->start(60 * 1000);
 }
 
