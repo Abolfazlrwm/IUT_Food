@@ -69,6 +69,9 @@ private slots:
     void onOrderNotification(const QList<int> &userIds, const QJsonObject &message,
                              ConnectionHandler *origin);
     void onStatusBroadcast(int orderId, const QString &newStatus, ConnectionHandler *origin);
+    //! v2.18: closes every connection logged in as \p userId after
+    //! telling it that its session was revoked (and why).
+    void onAccountDisabled(int userId, const QString &reason);
 
 private:
     //! Wraps an accepted socket (plain or already encrypted) into a

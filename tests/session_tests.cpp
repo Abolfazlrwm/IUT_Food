@@ -143,6 +143,53 @@ private slots:
             sm.openSession(QStringLiteral("u%1").arg(i), "customer", i, i);
         QCOMPARE(quint64(sm.totalOpened()), quint64(10));
     }
+
+    //! v2.18: revokeUser() kills every token of one account (blocking,
+    //! deletion) and leaves other accounts alone.
+    void revokeUserDropsEveryTokenOfThatAccount()
+    {
+        SessionManager sm;
+        const QString phone = sm.openSession("ali", "customer", 7, 0);
+        const QString laptop = sm.openSession("ali", "customer", 7, 0);
+        const QString other = sm.openSession("sara", "customer", 8, 0);
+
+        QCOMPARE(sm.revokeUser(7), 2);
+        SessionManager::Session s;
+        QVERIFY(!sm.resolve(phone, &s, 10));
+        QVERIFY(!sm.resolve(laptop, &s, 10));
+        QVERIFY(sm.resolve(other, &s, 10));
+        QCOMPARE(sm.revokeUser(7), 0); // idempotent
+        QCOMPARE(sm.revokeUser(-1), 0);
+    }
+
+    //! A password change keeps the session that performed it and logs
+    //! out every other device.
+    void revokeUserCanKeepTheCallersToken()
+    {
+        SessionManager sm;
+        const QString current = sm.openSession("ali", "customer", 7, 0);
+        const QString stolen = sm.openSession("ali", "customer", 7, 0);
+
+        QCOMPARE(sm.revokeUser(7, current), 1);
+        SessionManager::Session s;
+        QVERIFY(sm.resolve(current, &s, 10));
+        QVERIFY(!sm.resolve(stolen, &s, 10));
+    }
+
+    //! A profile rename is reflected by every live session of the user.
+    void renameUserUpdatesLiveSessions()
+    {
+        SessionManager sm;
+        const QString a = sm.openSession("old_name", "customer", 7, 0);
+        const QString b = sm.openSession("sara", "customer", 8, 0);
+        sm.renameUser(7, QStringLiteral("new_name"));
+
+        SessionManager::Session s;
+        QVERIFY(sm.resolve(a, &s, 10));
+        QCOMPARE(s.username, QStringLiteral("new_name"));
+        QVERIFY(sm.resolve(b, &s, 10));
+        QCOMPARE(s.username, QStringLiteral("sara"));
+    }
 };
 
 QTEST_MAIN(SessionTests)

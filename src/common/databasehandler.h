@@ -63,6 +63,13 @@ public:
     bool approveRestaurant(int userId);
     bool disapproveRestaurant(int userId);
     bool loginUser(const QString &userName, const QString &password, QString &role, int &userId);
+    //! v2.18: true while \p userId may still act - the account exists, is
+    //! not blocked and (for restaurants) is approved; exactly the rule
+    //! loginUser() applies at sign-in.  The server re-checks it on every
+    //! authenticated request, so blocking, deleting or disapproving an
+    //! account takes effect on its live sessions immediately - even when
+    //! the change was written by another process sharing the database.
+    bool isAccountActive(int userId);
     QString getUserRole(const QString &username);
     QString getUserName(int userId);
     QSqlQuery getUserDetails(int userId);

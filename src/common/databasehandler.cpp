@@ -21,6 +21,20 @@ bool wantsFilter(const QString &value)
            v.compare(QLatin1String("All"), Qt::CaseInsensitive) != 0;
 }
 
+//! v2.18: a real PBKDF2 string with the production iteration count.
+//! loginUser() verifies the submitted password against it whenever the
+//! username is unknown, blocked or unapproved, so every failed login
+//! costs the same full key derivation.  Before this, a miss returned
+//! in microseconds while a known account took a whole PBKDF2 run - the
+//! response time alone told an attacker which usernames exist, even
+//! though the replies themselves were identical.  Computed once, lazily
+//! (thread-safe function-local static).
+const QString &timingEqualizerHash()
+{
+    static const QString hash = PasswordHasher::hash(QStringLiteral("iut-food/timing-equalizer"));
+    return hash;
+}
+
 } // namespace
 
 DataBaseHandler &DataBaseHandler::instance()
@@ -310,7 +324,9 @@ bool DataBaseHandler::deleteUser(int userId)
     QSqlQuery q(m_db);
     q.prepare(QStringLiteral("DELETE FROM users WHERE id = :id"));
     q.bindValue(QStringLiteral(":id"), userId);
-    return q.exec();
+    // numRowsAffected(): an unknown id is a failure, not a silent success
+    // (the admin panel used to report "done" for accounts that never existed).
+    return q.exec() && q.numRowsAffected() > 0;
 }
 
 bool DataBaseHandler::blockUser(int userId)
@@ -318,7 +334,7 @@ bool DataBaseHandler::blockUser(int userId)
     QSqlQuery q(m_db);
     q.prepare(QStringLiteral("UPDATE users SET is_active = 0 WHERE id = :id"));
     q.bindValue(QStringLiteral(":id"), userId);
-    return q.exec();
+    return q.exec() && q.numRowsAffected() > 0;
 }
 
 bool DataBaseHandler::unblockUser(int userId)
@@ -326,7 +342,7 @@ bool DataBaseHandler::unblockUser(int userId)
     QSqlQuery q(m_db);
     q.prepare(QStringLiteral("UPDATE users SET is_active = 1 WHERE id = :id"));
     q.bindValue(QStringLiteral(":id"), userId);
-    return q.exec();
+    return q.exec() && q.numRowsAffected() > 0;
 }
 
 bool DataBaseHandler::approveRestaurant(int userId)
@@ -335,7 +351,7 @@ bool DataBaseHandler::approveRestaurant(int userId)
     q.prepare(
         QStringLiteral("UPDATE users SET is_approved = 1 WHERE id = :id AND role = 'restaurant'"));
     q.bindValue(QStringLiteral(":id"), userId);
-    return q.exec();
+    return q.exec() && q.numRowsAffected() > 0;
 }
 
 bool DataBaseHandler::disapproveRestaurant(int userId)
@@ -344,7 +360,7 @@ bool DataBaseHandler::disapproveRestaurant(int userId)
     q.prepare(
         QStringLiteral("UPDATE users SET is_approved = 0 WHERE id = :id AND role = 'restaurant'"));
     q.bindValue(QStringLiteral(":id"), userId);
-    return q.exec();
+    return q.exec() && q.numRowsAffected() > 0;
 }
 
 bool DataBaseHandler::loginUser(const QString &userName, const QString &password, QString &role,
@@ -355,31 +371,55 @@ bool DataBaseHandler::loginUser(const QString &userName, const QString &password
                                  "WHERE username = :u AND is_active = 1 AND is_approved = 1"));
     q.bindValue(QStringLiteral(":u"), userName);
 
-    if (q.exec() && q.next()) {
-        const QString stored = q.value(QStringLiteral("password")).toString();
-        bool authenticated = PasswordHasher::verify(password, stored);
-
-        // One-time upgrade: a pre-v2.1 database stores unsalted SHA-256
-        // hex digests.  On the first successful legacy login the hash is
-        // replaced with a salted PBKDF2 string, so the migration needs no
-        // reset and completes per-user, lazily.
-        if (!authenticated && PasswordHasher::verifyLegacySha256(password, stored)) {
-            authenticated = true;
-            QSqlQuery upgrade(m_db);
-            upgrade.prepare(QStringLiteral("UPDATE users SET password = :p WHERE id = :id"));
-            upgrade.bindValue(QStringLiteral(":p"), PasswordHasher::hash(password));
-            upgrade.bindValue(QStringLiteral(":id"), q.value(QStringLiteral("id")).toInt());
-            if (!upgrade.exec())
-                qWarning() << "password re-hash failed:" << upgrade.lastError().text();
-        }
-
-        if (!authenticated)
-            return false;
-        userId = q.value(QStringLiteral("id")).toInt();
-        role = q.value(QStringLiteral("role")).toString();
-        return true;
+    if (!q.exec() || !q.next()) {
+        q.finish();
+        // Unknown, blocked or unapproved account: still pay for one full
+        // key derivation so the timing matches a wrong password on a
+        // real account (see timingEqualizerHash()).
+        PasswordHasher::verify(password, timingEqualizerHash());
+        return false;
     }
-    return false;
+    const int id = q.value(QStringLiteral("id")).toInt();
+    const QString storedRole = q.value(QStringLiteral("role")).toString();
+    const QString stored = q.value(QStringLiteral("password")).toString();
+    // Release the cached statement now: a stepped-but-unreset SELECT
+    // keeps its read transaction (and WAL snapshot) open until the next
+    // login, which blocks checkpoints from ever completing.
+    q.finish();
+
+    bool authenticated = PasswordHasher::verify(password, stored);
+
+    // One-time upgrade: a pre-v2.1 database stores unsalted SHA-256
+    // hex digests.  On the first successful legacy login the hash is
+    // replaced with a salted PBKDF2 string, so the migration needs no
+    // reset and completes per-user, lazily.
+    if (!authenticated && PasswordHasher::verifyLegacySha256(password, stored)) {
+        authenticated = true;
+        QSqlQuery upgrade(m_db);
+        upgrade.prepare(QStringLiteral("UPDATE users SET password = :p WHERE id = :id"));
+        upgrade.bindValue(QStringLiteral(":p"), PasswordHasher::hash(password));
+        upgrade.bindValue(QStringLiteral(":id"), id);
+        if (!upgrade.exec())
+            qWarning() << "password re-hash failed:" << upgrade.lastError().text();
+    }
+
+    if (!authenticated)
+        return false;
+    userId = id;
+    role = storedRole;
+    return true;
+}
+
+bool DataBaseHandler::isAccountActive(int userId)
+{
+    if (userId <= 0)
+        return false;
+    QSqlQuery &q = statement(
+        QStringLiteral("SELECT 1 FROM users WHERE id = :id AND is_active = 1 AND is_approved = 1"));
+    q.bindValue(QStringLiteral(":id"), userId);
+    const bool active = q.exec() && q.next();
+    q.finish();
+    return active;
 }
 
 QString DataBaseHandler::getUserRole(const QString &username)

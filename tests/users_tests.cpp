@@ -1,8 +1,12 @@
 //! Unit tests for user accounts: registration, login, blocking and the
 //! transparent legacy-SHA-256 -> PBKDF2 password migration.
+#include <QElapsedTimer>
 #include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QtTest>
+
+#include <algorithm>
+#include <vector>
 
 #include "databasehandler.h"
 #include "passwordhasher.h"
@@ -12,6 +16,23 @@ class UsersTests : public QObject
     Q_OBJECT
 
     QTemporaryDir m_dir;
+
+    //! Median wall time of \p runs loginUser() calls, in nanoseconds.
+    static qint64 medianLoginNs(const QString &user, const QString &password, int runs = 5)
+    {
+        auto &db = DataBaseHandler::instance();
+        std::vector<qint64> samples;
+        QString role;
+        int id = -1;
+        for (int i = 0; i < runs; ++i) {
+            QElapsedTimer timer;
+            timer.start();
+            db.loginUser(user, password, role, id);
+            samples.push_back(timer.nsecsElapsed());
+        }
+        std::sort(samples.begin(), samples.end());
+        return samples[samples.size() / 2];
+    }
 
 private slots:
     void initTestCase()
@@ -129,6 +150,85 @@ private slots:
         QCOMPARE(renamed.value(0).toString(), QStringLiteral("Erin E."));
         QCOMPARE(db.getUserName(db.getUserId(QStringLiteral("ghost_username"))),
                  QString()); // unknown id resolves to an empty name
+    }
+
+    //! v2.18: isAccountActive() applies exactly the sign-in rule - the
+    //! row exists, is not blocked and (for restaurants) is approved.
+    void accountActivityFollowsModeration()
+    {
+        auto &db = DataBaseHandler::instance();
+        QVERIFY(db.registerUser(QStringLiteral("frank"), QStringLiteral("pw-frank"),
+                                QStringLiteral("customer")));
+        const int frank = db.getUserId(QStringLiteral("frank"));
+        QVERIFY(db.isAccountActive(frank));
+        QVERIFY(db.blockUser(frank));
+        QVERIFY(!db.isAccountActive(frank));
+        QVERIFY(db.unblockUser(frank));
+        QVERIFY(db.isAccountActive(frank));
+
+        // A restaurant is inactive until an admin approves it.
+        QVERIFY(db.registerRestaurant(QStringLiteral("grill"), QStringLiteral("pw-grill"),
+                                      QStringLiteral("Grill"), QStringLiteral("fast food"),
+                                      QStringLiteral("zone 1"), 1));
+        const int grill = db.getUserId(QStringLiteral("grill"));
+        QVERIFY(!db.isAccountActive(grill));
+        QVERIFY(db.approveRestaurant(grill));
+        QVERIFY(db.isAccountActive(grill));
+        QVERIFY(db.disapproveRestaurant(grill));
+        QVERIFY(!db.isAccountActive(grill));
+
+        QVERIFY(db.deleteUser(frank));
+        QVERIFY(!db.isAccountActive(frank));
+        QVERIFY(!db.isAccountActive(-1));
+    }
+
+    //! v2.18: moderation reports what actually happened - an unknown id,
+    //! or approving a non-restaurant, is a failure, not a silent success.
+    void moderationOfMissingAccountsFails()
+    {
+        auto &db = DataBaseHandler::instance();
+        QVERIFY(!db.blockUser(424242));
+        QVERIFY(!db.unblockUser(424242));
+        QVERIFY(!db.deleteUser(424242));
+        QVERIFY(!db.approveRestaurant(424242));
+        QVERIFY(!db.disapproveRestaurant(424242));
+        QVERIFY(db.registerUser(QStringLiteral("gina"), QStringLiteral("pw-gina"),
+                                QStringLiteral("customer")));
+        QVERIFY(!db.approveRestaurant(db.getUserId(QStringLiteral("gina")))); // not a restaurant
+    }
+
+    //! v2.18: a login for an unknown (or blocked) username costs a full
+    //! PBKDF2 run just like a wrong password on a real account.  Before,
+    //! the miss returned in microseconds, so response timing alone told
+    //! an attacker which usernames exist.  The bound is deliberately
+    //! loose (half the known-account time) so scheduler noise and
+    //! sanitizer builds cannot flake it; the regression it guards is a
+    //! factor of ~1000.
+    void unknownUsernameCostsAFullKeyDerivation()
+    {
+        auto &db = DataBaseHandler::instance();
+        QVERIFY(db.registerUser(QStringLiteral("henry"), QStringLiteral("correct-horse"),
+                                QStringLiteral("customer")));
+        // Warm-up: the equalizer hash is derived lazily on first use.
+        medianLoginNs(QStringLiteral("nobody_here"), QStringLiteral("x"), 1);
+
+        const qint64 known = medianLoginNs(QStringLiteral("henry"), QStringLiteral("wrong"));
+        const qint64 unknown =
+            medianLoginNs(QStringLiteral("nobody_here"), QStringLiteral("wrong"));
+        QVERIFY2(unknown * 2 >= known,
+                 qPrintable(QStringLiteral("unknown-user login %1 us vs known-user %2 us")
+                                .arg(unknown / 1000)
+                                .arg(known / 1000)));
+
+        // Blocked accounts are indistinguishable from unknown ones too.
+        const int henry = db.getUserId(QStringLiteral("henry"));
+        QVERIFY(db.blockUser(henry));
+        const qint64 blocked = medianLoginNs(QStringLiteral("henry"), QStringLiteral("wrong"));
+        QVERIFY2(blocked * 2 >= known,
+                 qPrintable(QStringLiteral("blocked-user login %1 us vs known-user %2 us")
+                                .arg(blocked / 1000)
+                                .arg(known / 1000)));
+        QVERIFY(db.unblockUser(henry));
     }
 };
 

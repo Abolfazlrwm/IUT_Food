@@ -104,6 +104,7 @@ void Server::spawnHandler(QTcpSocket *socket)
     connect(handler, &ConnectionHandler::notificationForOrderParties, this,
             &Server::onOrderNotification);
     connect(handler, &ConnectionHandler::orderStatusChanged, this, &Server::onStatusBroadcast);
+    connect(handler, &ConnectionHandler::accountDisabled, this, &Server::onAccountDisabled);
 
     m_clients.append(handler);
     LOG_INFO("server", QString("client connected (%1) | total clients: %2")
@@ -116,12 +117,17 @@ void Server::disconnectClients()
 {
     QJsonObject goodbye;
     goodbye[QLatin1String("type")] = QLatin1String("server_shutdown");
-    const int count = m_clients.size(); // closing may emit disconnected() inline
-    for (ConnectionHandler *client : std::as_const(m_clients)) {
+    // Iterate a snapshot: closing a plain socket whose write buffer is
+    // already flushed emits disconnected() synchronously, which reaches
+    // onClientDisconnected() and removeAll()s from m_clients while the
+    // loop is still walking it.  The copy detaches on that write, and
+    // the handlers themselves stay alive (deleteLater) for the loop.
+    const QList<ConnectionHandler *> clients = m_clients;
+    for (ConnectionHandler *client : clients) {
         client->sendJson(goodbye);
         client->closeConnection();
     }
-    LOG_INFO("server", QString("said goodbye to %1 client(s)").arg(count));
+    LOG_INFO("server", QString("said goodbye to %1 client(s)").arg(clients.size()));
 }
 
 void Server::onClientDisconnected(ConnectionHandler *handler)
@@ -161,4 +167,26 @@ void Server::deliverToUsers(const QList<int> &userIds, const QJsonObject &messag
         if (client != origin && targets.contains(client->loggedUserId()))
             client->sendJson(message);
     }
+}
+
+void Server::onAccountDisabled(int userId, const QString &reason)
+{
+    QJsonObject notice;
+    notice[QLatin1String("type")] = QLatin1String("session_revoked");
+    notice[QLatin1String("reason")] = reason;
+    // Snapshot for the same reason as disconnectClients(): endSession()
+    // may remove the handler from m_clients synchronously.
+    const QList<ConnectionHandler *> clients = m_clients;
+    int closed = 0;
+    for (ConnectionHandler *client : clients) {
+        if (client->loggedUserId() == userId) {
+            client->endSession(notice);
+            ++closed;
+        }
+    }
+    if (closed > 0)
+        LOG_INFO("server", QString("closed %1 connection(s) of disabled account %2 (%3)")
+                               .arg(closed)
+                               .arg(userId)
+                               .arg(reason));
 }

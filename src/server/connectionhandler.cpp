@@ -52,6 +52,13 @@ void ConnectionHandler::closeConnection()
         m_socket->disconnectFromHost(); // flushes the goodbye first
 }
 
+void ConnectionHandler::endSession(const QJsonObject &notice)
+{
+    sendJson(notice);
+    m_loggedUserId = -1;
+    closeConnection();
+}
+
 void ConnectionHandler::onReadyRead()
 {
     // Guard 1: a single message that never terminates is dropped before it
@@ -124,6 +131,29 @@ bool ConnectionHandler::authenticate(const QJsonObject &request, QJsonObject &re
                            "returned by a successful login.");
         if (m_stats)
             m_stats->authFailures.fetch_add(1, std::memory_order_relaxed);
+        sendJson(response);
+        return false;
+    }
+
+    // v2.18: a valid token is not enough - the account behind it must
+    // still be allowed to act.  Before this, blocking, deleting or
+    // disapproving an account left every token it already held working
+    // for the rest of its sliding lifetime, i.e. indefinitely while the
+    // client kept talking.  One primary-key lookup per request also
+    // covers changes written out-of-band by another process sharing the
+    // database file.
+    if (!m_dbHandler->isAccountActive(session.userId)) {
+        m_sessions->revokeUser(session.userId);
+        if (m_loggedUserId == session.userId)
+            m_loggedUserId = -1; // stop routing order pushes to it
+        response[QLatin1String("success")] = false;
+        response[QLatin1String("error")] = QLatin1String("account_inactive");
+        response[QLatin1String("message")] =
+            QStringLiteral("This account has been blocked, removed or is awaiting approval.");
+        if (m_stats)
+            m_stats->authFailures.fetch_add(1, std::memory_order_relaxed);
+        AUDIT(QStringLiteral("session_rejected_inactive"), session.username,
+              QJsonObject({{QStringLiteral("ip"), peerAddress()}}));
         sendJson(response);
         return false;
     }
@@ -338,6 +368,16 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             return;
         }
         const int userId = request.value(QLatin1String("user_id")).toInt();
+        // v2.18: the three commands that take an account out of service.
+        // An admin turning one of them on themselves would lock the only
+        // console that can undo it, so self-targeting is refused.
+        const bool disablesAccount = command == QLatin1String("block_user") ||
+                                     command == QLatin1String("delete_user") ||
+                                     command == QLatin1String("disapprove_restaurant");
+        if (disablesAccount && userId == session.userId) {
+            forbid(response, "Admins cannot block, delete or disapprove their own account.");
+            return;
+        }
         bool ok = false;
         if (command == QLatin1String("block_user"))
             ok = m_dbHandler->blockUser(userId);
@@ -358,6 +398,12 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
                                {QStringLiteral("target_id"), userId},
                                {QStringLiteral("ip"), peerAddress()}}));
         sendJson(response);
+        // v2.18: the moderated account loses its sessions right away and
+        // its open connections are told why before they are closed.
+        if (ok && disablesAccount) {
+            m_sessions->revokeUser(userId);
+            emit accountDisabled(userId, command);
+        }
     } else if (command == QLatin1String("get_audit_log")) {
         // v2.16: the audit trail is written for exactly one reader - the
         // admin.  Instead of forcing `docker compose exec` or SSH around,

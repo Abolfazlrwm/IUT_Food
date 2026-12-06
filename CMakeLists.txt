@@ -307,7 +307,8 @@ if (Qt${QT_VERSION_MAJOR}Test_FOUND AND NOT ANDROID)
         metrics_tests
         csv_tests
         handshake_tests
-        chatroom_tests)
+        chatroom_tests
+        accountsecurity_tests)
 
     # v2.16: the voice-search plumbing suite only exists when the
     # feature itself is on (it links the client library and whisper).
@@ -337,6 +338,10 @@ if (Qt${QT_VERSION_MAJOR}Test_FOUND AND NOT ANDROID)
     target_link_libraries(handshake_tests PRIVATE iutfood_server
         Qt${QT_VERSION_MAJOR}::Network)
     target_link_libraries(chatroom_tests PRIVATE iutfood_server
+        Qt${QT_VERSION_MAJOR}::Network)
+    # v2.18: account-state enforcement (moderation revokes live sessions,
+    # out-of-band blocks bite on the next request) is wire behaviour too.
+    target_link_libraries(accountsecurity_tests PRIVATE iutfood_server
         Qt${QT_VERSION_MAJOR}::Network)
 
     # The v2.16 voice-search suite exercises the client library's engine
