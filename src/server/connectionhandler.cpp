@@ -204,6 +204,28 @@ static bool isOutdatedClient(const QString &clientVersion)
     return serverOk && clientMajor < serverMajor;
 }
 
+//! v2.18: chat lines are relayed verbatim to the other party; bound them
+//! like any other user-supplied text (the 64 KiB frame cap was the only
+//! limit, and blank lines were relayed too).
+static constexpr int MaxChatMessageLength = 1000;
+//! v2.18: the login name a profile edit may set.  It was stored as sent -
+//! empty, padded with spaces or kilobytes long.
+static constexpr int MinUsernameLength = 3;
+static constexpr int MaxUsernameLength = 32;
+
+static bool isAcceptableUsername(const QString &name)
+{
+    if (name.size() < MinUsernameLength || name.size() > MaxUsernameLength ||
+        name != name.trimmed())
+        return false;
+    for (const QChar ch : name) {
+        if (ch.isSpace() || ch.category() == QChar::Other_Control ||
+            ch.category() == QChar::Other_Format)
+            return false; // no blanks, control or invisible formatting characters
+    }
+    return true;
+}
+
 void ConnectionHandler::processCommand(const QJsonObject &request)
 {
     QElapsedTimer requestTimer;
@@ -1051,7 +1073,10 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         // session decides whose plan is edited - a customer or another
         // restaurant can never rewrite someone else's kitchen week.
         const int restaurantId = request.value(QLatin1String("restaurant_id")).toInt();
-        if (restaurantId != session.userId) {
+        // v2.18: the role is checked explicitly too; before, a customer
+        // "publishing" a plan under their own id was only stopped deep in
+        // the data layer, with a plain success:false instead of forbidden.
+        if (session.role != QLatin1String("restaurant") || restaurantId != session.userId) {
             forbid(response, "Restaurants can only publish their own weekly plan.");
             return;
         }
@@ -1094,9 +1119,23 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             return;
         }
         const QJsonObject data = request.value(QLatin1String("data")).toObject();
-        const bool ok =
-            m_dbHandler->updateUserDetails(userId, data.value(QLatin1String("username")).toString(),
-                                           data.value(QLatin1String("address")).toString());
+        const QString newUsername = data.value(QLatin1String("username")).toString();
+        const QString address = data.value(QLatin1String("address")).toString();
+        if (!isAcceptableUsername(newUsername) || address.size() > 300) {
+            response[QLatin1String("success")] = false;
+            response[QLatin1String("error")] = QLatin1String("invalid_profile");
+            response[QLatin1String("message")] =
+                QStringLiteral("نام کاربری باید %1 تا %2 نویسه و بدون فاصله باشد.")
+                    .arg(MinUsernameLength)
+                    .arg(MaxUsernameLength);
+            sendJson(response);
+            return;
+        }
+        const bool ok = m_dbHandler->updateUserDetails(userId, newUsername, address);
+        // Live sessions quote the username in audit lines and as the
+        // server-stamped chat sender: keep them in step with the rename.
+        if (ok && newUsername != session.username)
+            m_sessions->renameUser(userId, newUsername);
         response[QLatin1String("success")] = ok;
         sendJson(response);
     }
@@ -1168,13 +1207,20 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             forbid(response, "Chat is private to the order's customer and restaurant.");
             return;
         }
+        const QString text = request.value(QLatin1String("message_text")).toString().trimmed();
+        if (text.isEmpty() || text.size() > MaxChatMessageLength) {
+            response[QLatin1String("success")] = false;
+            response[QLatin1String("error")] = QLatin1String("invalid_message");
+            response[QLatin1String("message")] =
+                QStringLiteral("پیام باید بین ۱ تا %1 نویسه باشد.").arg(MaxChatMessageLength);
+            sendJson(response);
+            return;
+        }
         QJsonObject chatMsg;
         chatMsg[QLatin1String("type")] = QLatin1String("new_chat_message_notification");
-        chatMsg[QLatin1String("data")] =
-            QJsonObject{{QStringLiteral("order_id"), orderId},
-                        {QStringLiteral("sender"), session.username},
-                        {QStringLiteral("message_text"),
-                         request.value(QLatin1String("message_text")).toString()}};
+        chatMsg[QLatin1String("data")] = QJsonObject{{QStringLiteral("order_id"), orderId},
+                                                     {QStringLiteral("sender"), session.username},
+                                                     {QStringLiteral("message_text"), text}};
         response[QLatin1String("success")] = true;
         sendJson(response);
         emit notificationForOrderParties(QList<int>{customerId, restaurantId}, chatMsg, this);

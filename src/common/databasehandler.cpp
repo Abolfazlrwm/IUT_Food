@@ -35,6 +35,46 @@ const QString &timingEqualizerHash()
     return hash;
 }
 
+//! v2.18: one rule for every menu write.  updateFoodItem() used to store
+//! anything - an empty name, a zero or negative price - which then made
+//! every checkout containing that dish fail with invalid_menu_price.
+constexpr int MaxFoodNameLength = 100;
+constexpr int MaxFoodDescriptionLength = 1000;
+constexpr double MaxFoodPrice = 1.0e12; // the checkout's own sanity bound
+
+bool isValidMenuEntry(const QString &name, double price, const QString &description)
+{
+    const QString trimmed = name.trimmed();
+    return !trimmed.isEmpty() && trimmed.size() <= MaxFoodNameLength && price > 0.0 &&
+           price <= MaxFoodPrice && description.size() <= MaxFoodDescriptionLength;
+}
+
+//! v2.18: coupon expiry accepts "" (never), "yyyy-MM-dd" (valid through
+//! the end of that day) or "yyyy-MM-dd HH:mm:ss"; the stored form is
+//! always the full timestamp, which is what validateCoupon() and the
+//! consume guard compare against as text.  Returns false for anything
+//! else (the old code stored arbitrary text, and a date-only value
+//! expired at 00:00 of the very day it named).
+bool normalizeExpiry(const QString &raw, QString *normalized)
+{
+    const QString text = raw.trimmed();
+    if (text.isEmpty()) {
+        normalized->clear();
+        return true;
+    }
+    const QDate day = QDate::fromString(text, QStringLiteral("yyyy-MM-dd"));
+    if (day.isValid()) {
+        *normalized = day.toString(QStringLiteral("yyyy-MM-dd")) + QStringLiteral(" 23:59:59");
+        return true;
+    }
+    const QDateTime stamp = QDateTime::fromString(text, QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+    if (stamp.isValid()) {
+        *normalized = stamp.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+        return true;
+    }
+    return false;
+}
+
 } // namespace
 
 DataBaseHandler &DataBaseHandler::instance()
@@ -466,6 +506,20 @@ bool DataBaseHandler::updateUserDetails(int userId, const QString &newUsername,
     return true;
 }
 
+bool DataBaseHandler::updateDisplayProfile(int userId, const QString &displayName,
+                                           const QString &address)
+{
+    const QString name = displayName.trimmed();
+    if (userId <= 0 || name.isEmpty() || name.size() > 60 || address.size() > 300)
+        return false;
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("UPDATE users SET name = :n, address = :a WHERE id = :id"));
+    q.bindValue(QStringLiteral(":n"), name);
+    q.bindValue(QStringLiteral(":a"), address.trimmed());
+    q.bindValue(QStringLiteral(":id"), userId);
+    return q.exec() && q.numRowsAffected() == 1;
+}
+
 int DataBaseHandler::getUserId(const QString &username)
 {
     QSqlQuery q(m_db);
@@ -638,7 +692,7 @@ QSqlQuery DataBaseHandler::getCachedRestaurants(const QString &typeFilter,
 bool DataBaseHandler::addFoodItem(int restaurantId, const QString &name, double price,
                                   const QString &description)
 {
-    if (name.isEmpty() || price <= 0 || !validateRestaurant(restaurantId)) {
+    if (!isValidMenuEntry(name, price, description) || !validateRestaurant(restaurantId)) {
         qWarning() << "addFoodItem rejected (bad input or unapproved restaurant)";
         return false;
     }
@@ -646,7 +700,7 @@ bool DataBaseHandler::addFoodItem(int restaurantId, const QString &name, double 
     q.prepare(QStringLiteral("INSERT INTO foods (restaurant_id, name, price, description) "
                              "VALUES (:r, :n, :p, :d)"));
     q.bindValue(QStringLiteral(":r"), restaurantId);
-    q.bindValue(QStringLiteral(":n"), name);
+    q.bindValue(QStringLiteral(":n"), name.trimmed());
     q.bindValue(QStringLiteral(":p"), price);
     q.bindValue(QStringLiteral(":d"), description);
     if (!q.exec()) {
@@ -659,10 +713,14 @@ bool DataBaseHandler::addFoodItem(int restaurantId, const QString &name, double 
 bool DataBaseHandler::updateFoodItem(int foodId, const QString &name, double price,
                                      const QString &description)
 {
+    if (!isValidMenuEntry(name, price, description)) {
+        qWarning() << "updateFoodItem rejected (empty name or price out of range)";
+        return false;
+    }
     QSqlQuery q(m_db);
     q.prepare(
         QStringLiteral("UPDATE foods SET name = :n, price = :p, description = :d WHERE id = :id"));
-    q.bindValue(QStringLiteral(":n"), name);
+    q.bindValue(QStringLiteral(":n"), name.trimmed());
     q.bindValue(QStringLiteral(":p"), price);
     q.bindValue(QStringLiteral(":d"), description);
     q.bindValue(QStringLiteral(":id"), foodId);
@@ -1417,11 +1475,15 @@ bool DataBaseHandler::createCoupon(const QString &code, const QString &kind, dou
                                    double minOrder, const QString &expiresAt, int maxUses)
 {
     const QString normalized = code.trimmed().toUpper();
-    if (normalized.isEmpty() || value <= 0)
+    if (normalized.isEmpty() || normalized.size() > 64 || !(value > 0) || !(minOrder >= 0) ||
+        maxUses < 0)
         return false;
     if (kind != QLatin1String("percent") && kind != QLatin1String("amount"))
         return false;
     if (kind == QLatin1String("percent") && value > 100.0)
+        return false;
+    QString expiry;
+    if (!normalizeExpiry(expiresAt, &expiry))
         return false;
 
     QSqlQuery q(m_db);
@@ -1433,7 +1495,7 @@ bool DataBaseHandler::createCoupon(const QString &code, const QString &kind, dou
     q.bindValue(QStringLiteral(":v"), value);
     q.bindValue(QStringLiteral(":m"), minOrder);
     q.bindValue(QStringLiteral(":x"), maxUses);
-    q.bindValue(QStringLiteral(":e"), expiresAt.trimmed());
+    q.bindValue(QStringLiteral(":e"), expiry);
     if (!q.exec()) {
         qWarning() << "createCoupon failed:" << q.lastError().text();
         return false;
@@ -1519,7 +1581,9 @@ CouponResult DataBaseHandler::validateCoupon(const QString &code, double orderTo
         return result;
     }
     if (orderTotal < minOrder) {
-        result.message = QStringLiteral("حداقل مبلغ سفارش برای این کد %1 تومان است.").arg(minOrder);
+        // 'f', 0: QString::arg(double) printed large amounts as "1e+06".
+        result.message = QStringLiteral("حداقل مبلغ سفارش برای این کد %1 تومان است.")
+                             .arg(QString::number(minOrder, 'f', 0));
         return result;
     }
 

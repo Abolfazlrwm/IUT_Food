@@ -438,24 +438,29 @@ QWidget *ProfilePanel::createSettingsPage()
     // and never connected the button - nothing was ever saved.
     QSqlQuery details = m_dbHandler->getUserDetails(m_userId);
     if (details.next()) {
-        m_nameEdit->setText(details.value(QStringLiteral("username")).toString());
+        // v2.18: the field is the display name; the login name is not
+        // editable here (it used to be renamed by mistake on save).
+        const QString displayName = details.value(QStringLiteral("name")).toString();
+        m_nameEdit->setText(displayName.isEmpty()
+                                ? details.value(QStringLiteral("username")).toString()
+                                : displayName);
         m_addressEdit->setText(details.value(QStringLiteral("address")).toString());
     }
+    m_nameEdit->setMaxLength(60);
+    m_addressEdit->setMaxLength(300);
 
     connect(saveButton, &QPushButton::clicked, this, [this]() {
         const QString newName = m_nameEdit->text().trimmed();
         if (newName.isEmpty() ||
-            !m_dbHandler->updateUserDetails(m_userId, newName, m_addressEdit->text().trimmed())) {
+            !m_dbHandler->updateDisplayProfile(m_userId, newName, m_addressEdit->text())) {
             QMessageBox::warning(
                 this, QStringLiteral("خطا"),
-                QStringLiteral("ذخیره اطلاعات ناموفق بود (نام ممکن است تکراری باشد)."));
+                QStringLiteral("ذخیره اطلاعات ناموفق بود؛ نام نمایشی نباید خالی باشد."));
             return;
         }
-        m_username = newName;
         QMessageBox::information(
             this, QStringLiteral("ذخیره شد"),
             QStringLiteral("اطلاعات پروفایل به‌روزرسانی شد."));
-        refreshHistory();
     });
 
     return page;

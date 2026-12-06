@@ -33,6 +33,12 @@ inline ReservationCheck validateReservation(const QDateTime &now, const QString 
         check.message = QStringLiteral("قالب زمان رزرو درست نیست؛ مثلاً: 2026-12-05T12:30");
         return check;
     }
+    // v2.18: an ISO string with an explicit offset ("...Z", "+03:30")
+    // names a moment, not a wall-clock reading.  Normalizing it in its own
+    // zone stored a different local time than the customer picked (and
+    // the meal-plan weekday check could look at the wrong day), so the
+    // canonical form is always the server's local time.
+    when = when.toLocalTime();
 
     if (when < now.addSecs(minLeadMinutes * 60)) {
         check.message =

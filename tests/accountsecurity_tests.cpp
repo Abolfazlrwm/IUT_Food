@@ -11,6 +11,7 @@
 //!     shared database) is refused on its very next request
 //!   - an admin cannot block, delete or disapprove their own account
 //!   - moderating an account that does not exist reports failure
+#include <QDateTime>
 #include <QElapsedTimer>
 #include <QHostAddress>
 #include <QJsonArray>
@@ -300,6 +301,63 @@ private slots:
                      .toString(),
                  QStringLiteral("unauthorized"));
         QCOMPARE(db.getUserId(QStringLiteral("short_lived")), -1);
+    }
+
+    //! v2.18: update_profile used to store any login name - empty, padded
+    //! or kilobytes long - and live sessions kept quoting the old one.
+    void profileRenameIsValidatedAndFollowedBySessions()
+    {
+        QTcpSocket customer;
+        QVERIFY(connectSocket(customer));
+        const QString token =
+            login(&customer, QStringLiteral("demo_customer"), QStringLiteral("123456"));
+        QVERIFY(!token.isEmpty());
+        const int id = userId(QStringLiteral("demo_customer"));
+
+        const QStringList rejected = {QString(), QStringLiteral("ab"), QStringLiteral(" padded"),
+                                      QStringLiteral("has space"), QString(33, QLatin1Char('x'))};
+        for (const QString &name : rejected) {
+            const QJsonObject reply = command(
+                &customer, token, QStringLiteral("update_profile"),
+                {{QStringLiteral("user_id"), id},
+                 {QStringLiteral("data"), QJsonObject{{QStringLiteral("username"), name},
+                                                      {QStringLiteral("address"), QString()}}}});
+            QVERIFY2(reply.value(QLatin1String("error")).toString() ==
+                         QLatin1String("invalid_profile"),
+                     qPrintable(QStringLiteral("accepted username '%1'").arg(name)));
+        }
+        QCOMPARE(DataBaseHandler::instance().getUserName(id), QStringLiteral("demo_customer"));
+
+        const auto rename = [&](const QString &name) {
+            return command(
+                &customer, token, QStringLiteral("update_profile"),
+                {{QStringLiteral("user_id"), id},
+                 {QStringLiteral("data"), QJsonObject{{QStringLiteral("username"), name},
+                                                      {QStringLiteral("address"), QString()}}}});
+        };
+        QCOMPARE(rename(QStringLiteral("renamed_cust")).value(QLatin1String("success")).toBool(),
+                 true);
+        SessionManager::Session session;
+        QVERIFY(m_server->sessions().resolve(token, &session, QDateTime::currentMSecsSinceEpoch()));
+        QCOMPARE(session.username, QStringLiteral("renamed_cust"));
+        QCOMPARE(rename(QStringLiteral("demo_customer")).value(QLatin1String("success")).toBool(),
+                 true);
+    }
+
+    //! v2.18: only a restaurant may publish a weekly plan - a customer
+    //! is refused with forbidden instead of a vague data-layer failure.
+    void customerCannotPublishAMealPlan()
+    {
+        QTcpSocket customer;
+        QVERIFY(connectSocket(customer));
+        const QString token =
+            login(&customer, QStringLiteral("demo_customer"), QStringLiteral("123456"));
+        QVERIFY(!token.isEmpty());
+        const QJsonObject reply =
+            command(&customer, token, QStringLiteral("set_meal_plan"),
+                    {{QStringLiteral("restaurant_id"), userId(QStringLiteral("demo_customer"))},
+                     {QStringLiteral("plan"), QJsonArray()}});
+        QCOMPARE(reply.value(QLatin1String("error")).toString(), QStringLiteral("forbidden"));
     }
 };
 

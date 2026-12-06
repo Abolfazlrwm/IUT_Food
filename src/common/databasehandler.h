@@ -74,6 +74,11 @@ public:
     QString getUserName(int userId);
     QSqlQuery getUserDetails(int userId);
     bool updateUserDetails(int userId, const QString &newUsername, const QString &newAddress);
+    //! v2.18: edits what the customer settings page actually shows - the
+    //! display name (`name`) and the delivery address - and never the
+    //! login name.  The page used to call updateUserDetails(), so typing
+    //! a new "display name" silently renamed the account's username.
+    bool updateDisplayProfile(int userId, const QString &displayName, const QString &address);
     int getUserId(const QString &username);
     //! v2.18: number of accounts with \p role (the server's first-admin
     //! bootstrap only runs while no admin exists at all).
