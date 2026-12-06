@@ -367,6 +367,24 @@ private slots:
 
         QVERIFY(nothingArrives(&burger, QLatin1String("order_status_update_notification")));
 
+        // The kitchen marks the confirmed order as shipped before delivery.
+        const QJsonObject ship = roundTrip(
+            &kebab, QJsonObject{{QStringLiteral("command"), QStringLiteral("update_order_status")},
+                                {QStringLiteral("order_id"), m_orderId},
+                                {QStringLiteral("new_status"), OrderStatus::Shipped},
+                                {QStringLiteral("token"), kebabToken}});
+        QCOMPARE(ship.value(QLatin1String("success")).toBool(), true);
+
+        const QJsonObject shipped =
+            waitForNotification(&customer, QLatin1String("order_status_update_notification"));
+        QVERIFY(!shipped.isEmpty());
+        QCOMPARE(shipped.value(QLatin1String("data"))
+                     .toObject()
+                     .value(QLatin1String("new_status"))
+                     .toString(),
+                 OrderStatus::Shipped);
+        QVERIFY(nothingArrives(&burger, QLatin1String("order_status_update_notification")));
+
         // Customer confirms receipt; the kitchen hears about it.
         drain(&customer);
         drain(&kebab);

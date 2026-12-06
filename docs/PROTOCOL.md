@@ -94,11 +94,13 @@ session; ownership checks read the database.
 | public | `login` | no token required |
 | any session | `get_restaurants`, `validate_coupon`, `get_meal_plan`, `logout` | valid token |
 | any session (scoped) | `get_menu_items_for_restaurant` | admins and customers read any menu; a restaurant session only its own |
-| any session (self) | `get_wallet_balance`, `charge_wallet`, `pay_from_wallet` | the wallet addressed by `user_id` must be the session's own — restaurants and admins carry one too |
-| chat room / order party | `send_chat_message`, `notify_order_placed` | v2.13: the caller must be the order's customer or its restaurant; the push travels between those parties only |
-| customer (self) | `place_order`, `submit_review`, `update_profile` | the ids in the request must match the session's `user_id` |
-| restaurant (own) | `add_menu_item`, `update_menu_item`, `delete_menu_item`, `get_orders_for_restaurant`, `set_meal_plan` | `restaurant_id` must equal the session's `user_id`; menu edits verify the item belongs to the caller |
-| restaurant + customer | `update_order_status` | only for orders they own (each may steer its own order to any valid status; admins may steer any order) |
+| any session (self) | `get_wallet_balance`, `get_wallet_transactions` | wallet identity is derived from the authenticated session; client-supplied `user_id` is ignored |
+| customer (self) | `get_my_orders`, `place_order`, `submit_review` | order ownership is derived from the authenticated session; client-supplied customer IDs are not authoritative |
+| customer (self) | `update_profile` | the requested `user_id` must match the authenticated session |
+| chat room / order party | `send_chat_message`, `notify_order_placed` | caller must be the order's customer or its restaurant; pushes travel only between those parties |
+| restaurant (own) | `add_menu_item`, `update_menu_item`, `delete_menu_item`, `get_orders_for_restaurant`, `set_meal_plan` | order-list scope is derived from the session; menu and meal-plan mutations verify restaurant ownership |
+| restaurant + customer | `update_order_status` | restaurants: pending→confirmed/cancelled, confirmed→shipped; customers: pending→cancelled or shipped→delivered; admins may set any valid state |
+| payment provider only | wallet credit | top-ups require a verified payment-provider callback; the public `charge_wallet` command is rejected |
 | admin only | `get_users`, `block_user`, `unblock_user`, `delete_user`, `approve_restaurant`, `disapprove_restaurant`, `get_orders`, `get_reviews`, `get_coupons`, `create_coupon`, `toggle_coupon`, `get_server_stats`, `get_audit_log` | session role must be `admin` |
 
 Failures answer `unauthorized` (no/invalid/expired token) or
@@ -233,28 +235,38 @@ price. `"published": false` marks a restaurant that never set one.
 
 ## 3. Ordering
 
-Order states move through the canonical machine
-`pending → confirmed → shipped → delivered` (`cancelled` is reserved).
-The UI translates them to Persian via `orderstatus.h`.
+Order states use the canonical vocabulary `pending`, `confirmed`, `shipped`,
+`delivered` and `cancelled`. Role-specific transitions are enforced by the
+server. The UI translates them to Persian via `orderstatus.h`.
+
+### `get_my_orders`
+Returns the authenticated customer's order history, including each order's
+canonical item snapshots. The server does not accept a customer ID filter.
 
 ### `place_order`
-The **server** assigns the order id and `created_at`; `status` is forced
-to `pending`.
-Optional v2 fields: `payment_method` (`"cash"` default / `"wallet"`) and
-`coupon_code` — when present the coupon is validated and consumed
-server-side and the discount is stored with the order.
+Checkout is server-authoritative. The client sends only food IDs and
+quantities; submitted names, prices, totals and customer IDs are ignored.
+The server derives the customer from the authenticated session, reloads
+prices and names from the restaurant's menu, and calculates the final total.
+The optional `request_id` is an idempotency key (up to 64 characters):
+retrying the same request ID for the same customer returns the original
+order instead of charging or creating it twice.
+
+Order header, item snapshots, coupon consumption and wallet debit are
+committed in one SQLite transaction. If any step fails (including an
+insufficient wallet balance or a coupon-use race), the whole transaction
+rolls back and no partial order remains.
 ```json
-→ {"command": "place_order", "customer_id": 2, "restaurant_id": 4,
-   "total_price": 410000, "payment_method": "wallet",
-   "coupon_code": "WELCOME20",
-   "items": [{"id": 5, "name": "پیتزا پپرونی", "price": 320000, "quantity": 1}]}
+→ {"command": "place_order", "request_id": "8c2c…", "restaurant_id": 4,
+   "payment_method": "wallet", "coupon_code": "WELCOME20",
+   "items": [{"id": 5, "quantity": 1}]}
 
 ← {"type": "response", "command": "place_order", "success": true,
    "order_id": 3, "total_price": 328000}
 ```
-With `payment_method: "wallet"` the deduction is atomic; an insufficient
-balance answers `success: false` + `"error": "موجودی کیف پول کافی نیست."`
-and the just-created order is marked `cancelled`.
+`payment_method` is `"cash"` by default or `"wallet"`. A failed wallet
+payment leaves no order row; the client keeps the cart and displays the
+server's error.
 
 **Scheduled reservations (v2.11, optional)** — add a `scheduled_for`
 field and the order becomes a reservation for a future pickup slot
@@ -455,19 +467,15 @@ SQL, so concurrent payments can never overdraw a wallet.
 ← {"type": "response", "command": "get_wallet_balance", "balance": 200000}
 ```
 
-### `charge_wallet`
-```json
-→ {"command": "charge_wallet", "user_id": 2, "amount": 150000,
-   "note": "شارژ خوش‌آمدگویی"}
-← {"type": "response", "command": "charge_wallet", "success": true}
-```
+### `get_wallet_transactions`
+Returns the authenticated user's recent wallet entries (amount, kind,
+order ID and timestamp).
 
-### `pay_from_wallet`
-Fails when the balance is below `amount`.
-```json
-→ {"command": "pay_from_wallet", "user_id": 2, "amount": 180000, "order_id": 4}
-← {"type": "response", "command": "pay_from_wallet", "success": true}
-```
+### `charge_wallet` and `pay_from_wallet`
+Both standalone mutation commands are rejected. Wallet debits happen only
+inside the atomic `place_order` transaction. Wallet credits require a
+verified payment-provider callback; no payment gateway is integrated yet,
+so the client-side top-up control is disabled.
 
 ## 8. Coupons (v2)
 

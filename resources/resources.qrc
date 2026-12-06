@@ -1,8 +1,13 @@
 <RCC>
     <qresource prefix="/icons">
         <file alias="app-icon.png">icons/app-icon.png</file>
-        <file alias="user.webp">icons/user.webp</file>
-        <file alias="shopping-cart.webp">icons/shopping-cart.webp</file>
+        <!-- v2.18: PNG instead of WebP - Qt only decodes WebP when the
+             optional Qt Image Formats add-on is installed, and without it
+             the toolbar icons were silently blank (the default Windows
+             Qt install ships no qwebp plugin). -->
+        <file alias="user.png">icons/user.png</file>
+        <file alias="shopping-cart.png">icons/shopping-cart.png</file>
+        <file alias="shopping-cart-white.png">icons/shopping-cart-white.png</file>
         <file alias="mic.png">icons/mic.png</file>
         <file alias="mic-dark.png">icons/mic-dark.png</file>
     </qresource>

@@ -39,6 +39,8 @@ private slots:
 
 private:
     void buildUi();
+    //! kind: "info" (default look), "error" or "success"
+    void showMessage(const QString &text, const char *kind = "info");
 
     Mode m_mode;
     DataBaseHandler *m_db;

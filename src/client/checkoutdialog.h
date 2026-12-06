@@ -2,6 +2,7 @@
 #define CHECKOUTDIALOG_H
 
 #include <QDialog>
+#include <QJsonObject>
 
 class QDateTimeEdit;
 class QCheckBox;
@@ -15,9 +16,14 @@ class CheckoutDialog;
 /*!
  * Modal order summary shown right before the payment is confirmed.
  *
- * v2 additions: coupon codes (validated live against the coupons table)
- * and wallet payment with a visible balance check - the OK button stays
- * disabled while the wallet cannot cover the discounted total.
+ * v2 additions: coupon codes and wallet payment. The server validates
+ * coupons and the authoritative wallet balance during atomic checkout.
+ *
+ * v2.18: receipt layout (lines, subtotal, discount, payable total), the
+ * coupon is previewed with the server's read-only `validate_coupon`
+ * command (it used to be sent blind - the user only learnt whether the
+ * code worked after paying), and payment is chosen with two option cards
+ * that show the wallet balance and warn when it does not cover the total.
  *
  * v2.11 addition: an optional pickup-slot reservation ("رزرو برای زمان
  * دیگر") with a calendar picker clamped to the same rules the server
@@ -40,13 +46,20 @@ public:
     //! reservation, empty for the ordinary order-now flow.
     QString scheduledForIso() const;
 
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private slots:
     void onApplyCoupon();
     void refreshTotals();
     void onScheduleToggled(bool checked);
+    //! v2.18: the server's `validate_coupon` / `get_wallet_balance` answers.
+    void onServerJson(const QJsonObject &message);
 
 private:
     double finalTotal() const;
+    void setCouponState(const QString &message, bool ok);
+    void clearCoupon();
 
     Ui::CheckoutDialog *ui;
     DataBaseHandler *m_dbHandler;
@@ -55,6 +68,8 @@ private:
     double m_discount = 0.0;
     int m_couponId = -1;
     QString m_couponCode;
+    bool m_couponPending = false;
+    double m_walletBalance = -1.0; //!< last known (server first, local cache otherwise)
     class QCheckBox *m_scheduleCheck = nullptr;
     class QDateTimeEdit *m_scheduleEdit = nullptr;
 };

@@ -13,10 +13,17 @@
 #include <QAction>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPushButton>
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWindow)
 {
     ui->setupUi(this);
+    // Every entry point is connected explicitly (see mainwindow.h).
+    connect(ui->userButton, &QPushButton::clicked, this, &MainWindow::openCustomerArea);
+    connect(ui->restaurantButton, &QPushButton::clicked, this, &MainWindow::openRestaurantArea);
+    connect(ui->adminButton, &QPushButton::clicked, this, &MainWindow::showAdminLoginDialog);
+    ui->versionPill->setText(QStringLiteral("v%1").arg(QString::fromLatin1(IUT_FOOD_VERSION)));
+    ui->versionPill->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
     // v2.8: the launcher titles itself like a product, not a debug window.
     setWindowTitle(QStringLiteral("IUT-Food %1 — سامانه سفارش غذای دانشگاه صنعتی اصفهان")
                        .arg(QString::fromLatin1(IUT_FOOD_VERSION)));
@@ -66,7 +73,7 @@ MainWindow::~MainWindow()
     delete ui;
 }
 
-void MainWindow::on_userButton_clicked()
+void MainWindow::openCustomerArea()
 {
     LoginDialog dialog(LoginDialog::Mode::Customer, this);
     if (dialog.exec() != QDialog::Accepted)
@@ -74,8 +81,17 @@ void MainWindow::on_userButton_clicked()
 
     // Reuse the existing window when the same customer is already signed in.
     if (!m_clientWindow || m_clientWindow->userId() != dialog.userId()) {
-        if (m_clientWindow)
-            m_clientWindow->close();
+        if (m_clientWindow) {
+            // Another customer signed in.  The old window used to be only
+            // hidden: it stayed connected to the network pushes and kept
+            // ringing for an account nobody was looking at.  Dispose of it
+            // (and stop its destroyed() handler from clearing the NEW one).
+            Client *previous = m_clientWindow;
+            m_clientWindow = nullptr;
+            disconnect(previous, nullptr, this, nullptr);
+            previous->close();
+            previous->deleteLater();
+        }
         m_clientWindow =
             new Client(dialog.userId(), dialog.username(), &DataBaseHandler::instance());
         connect(m_clientWindow, &QObject::destroyed, this, [this]() { m_clientWindow = nullptr; });
@@ -85,11 +101,25 @@ void MainWindow::on_userButton_clicked()
     m_clientWindow->activateWindow();
 }
 
-void MainWindow::on_restaurantButton_clicked()
+void MainWindow::openRestaurantArea()
 {
     LoginDialog dialog(LoginDialog::Mode::Restaurant, this);
     if (dialog.exec() != QDialog::Accepted)
         return;
+
+    // A different restaurant account signed in: the old dashboard belongs
+    // to someone else and must not be reused (it used to keep showing the
+    // previous kitchen's menu and orders).
+    if (m_restaurantWindow && m_restaurant && m_restaurant->getId() != dialog.userId()) {
+        RestaurantWindow *previous = m_restaurantWindow;
+        Restaurant *previousRestaurant = m_restaurant;
+        m_restaurantWindow = nullptr;
+        m_restaurant = nullptr;
+        disconnect(previous, nullptr, this, nullptr);
+        previous->close();
+        previous->deleteLater();
+        previousRestaurant->deleteLater();
+    }
 
     if (!m_restaurantWindow) {
         // One Restaurant session per login; the old code leaked a new
@@ -106,19 +136,24 @@ void MainWindow::on_restaurantButton_clicked()
     m_restaurantWindow->activateWindow();
 }
 
-void MainWindow::on_adminButton_clicked()
+void MainWindow::showAdminLoginDialog()
 {
-    // v2.2: the admin console is no longer a free ride - it asks for the
-    // admin credentials first and only then opens with a live session.
-    LoginDialog dialog(LoginDialog::Mode::Admin, this);
-    if (dialog.exec() != QDialog::Accepted)
-        return;
+    // Use the asynchronous dialog API: nested event loops from exec() are
+    // unreliable on some mobile platform plugins, including Android.
+    auto *dialog = new LoginDialog(LoginDialog::Mode::Admin, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
 
-    if (!m_adminWindow) {
-        m_adminWindow = new AdminPanel(this);
-        connect(m_adminWindow, &QObject::destroyed, this, [this]() { m_adminWindow = nullptr; });
-    }
-    m_adminWindow->show();
-    m_adminWindow->raise();
-    m_adminWindow->activateWindow();
+    connect(dialog, &QDialog::accepted, this, [this]() {
+        if (!m_adminWindow) {
+            m_adminWindow = new AdminPanel(this);
+            connect(m_adminWindow, &QObject::destroyed, this,
+                    [this]() { m_adminWindow = nullptr; });
+        }
+        m_adminWindow->show();
+        m_adminWindow->raise();
+        m_adminWindow->activateWindow();
+    });
+
+    dialog->setModal(true);
+    dialog->show();
 }

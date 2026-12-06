@@ -115,6 +115,7 @@ bool DataBaseHandler::createTables()
         " status TEXT NOT NULL DEFAULT 'pending',"
         " created_at TEXT,"
         " scheduled_for TEXT DEFAULT '',"
+        " client_request_id TEXT DEFAULT '',"
         " review_submitted INTEGER DEFAULT 0,"
         " FOREIGN KEY(restaurant_id) REFERENCES users(id) ON DELETE CASCADE,"
         " FOREIGN KEY(customer_id)  REFERENCES users(id) ON DELETE CASCADE)",
@@ -207,6 +208,14 @@ bool DataBaseHandler::createTables()
     // Schema v4 (v2.11): scheduled reservations carry their pickup slot
     // on the order row itself; empty string = the ordinary order-now flow.
     addColumnIfMissing(QStringLiteral("orders"), QStringLiteral("scheduled_for TEXT DEFAULT ''"));
+    addColumnIfMissing(QStringLiteral("orders"),
+                       QStringLiteral("client_request_id TEXT DEFAULT ''"));
+    if (!q.exec(QStringLiteral(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_client_request "
+            "ON orders(customer_id, client_request_id) WHERE client_request_id <> ''"))) {
+        qWarning() << "createTables: cannot create idempotency index:" << q.lastError().text();
+        return false;
+    }
     return true;
 }
 
@@ -704,9 +713,9 @@ QSqlQuery DataBaseHandler::getOrdersForRestaurant(int restaurantId)
 QSqlQuery DataBaseHandler::getOrdersForCustomer(int customerId)
 {
     QSqlQuery &q = statement(
-        QStringLiteral("SELECT o.id, o.status, o.total_price, o.created_at, o.review_submitted, "
-                       "o.discount, o.coupon_code, o.payment_method, o.scheduled_for, "
-                       "u.name AS restaurant_name "
+        QStringLiteral("SELECT o.id, o.restaurant_id, o.status, o.total_price, o.created_at, "
+                       "o.review_submitted, o.discount, o.coupon_code, o.payment_method, "
+                       "o.scheduled_for, u.name AS restaurant_name "
                        "FROM orders o JOIN users u ON o.restaurant_id = u.id "
                        "WHERE o.customer_id = :c ORDER BY o.id DESC"));
     q.bindValue(QStringLiteral(":c"), customerId);
@@ -725,6 +734,17 @@ QSqlQuery DataBaseHandler::getOrderDetails(int orderId)
 
 //! Uses the denormalised food_name snapshot so history stays readable
 //! even after a dish is removed from the menu.
+QSqlQuery DataBaseHandler::getOrderByRequestId(int customerId, const QString &requestId)
+{
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT id, total_price, status, scheduled_for FROM orders "
+                             "WHERE customer_id = :customer AND client_request_id = :request_id"));
+    q.bindValue(QStringLiteral(":customer"), customerId);
+    q.bindValue(QStringLiteral(":request_id"), requestId);
+    q.exec();
+    return q;
+}
+
 QSqlQuery DataBaseHandler::getOrderItems(int orderId)
 {
     QSqlQuery q(m_db);
@@ -761,28 +781,320 @@ int DataBaseHandler::createNewOrder(const QJsonObject &orderData)
 
 bool DataBaseHandler::addOrderItems(int orderId, const QMap<int, CartItem> &items)
 {
-    if (!m_db.transaction()) {
-        qWarning() << "addOrderItems: cannot start transaction";
+    if (orderId <= 0 || items.isEmpty() || items.size() > 50 || !m_db.transaction())
+        return false;
+
+    QSqlQuery order(m_db);
+    order.prepare(QStringLiteral("SELECT restaurant_id, coupon_code FROM orders WHERE id = :id"));
+    order.bindValue(QStringLiteral(":id"), orderId);
+    if (!order.exec() || !order.next()) {
+        m_db.rollback();
+        return false;
+    }
+    const int restaurantId = order.value(QStringLiteral("restaurant_id")).toInt();
+    const QString couponCode = order.value(QStringLiteral("coupon_code")).toString().trimmed();
+    order.finish();
+    if (restaurantId <= 0) {
+        m_db.rollback();
         return false;
     }
 
-    QSqlQuery q(m_db);
-    q.prepare(QStringLiteral(
+    QSqlQuery menu(m_db);
+    menu.prepare(QStringLiteral(
+        "SELECT name, price FROM foods WHERE id = :food AND restaurant_id = :restaurant"));
+    QSqlQuery insert(m_db);
+    insert.prepare(QStringLiteral(
         "INSERT INTO order_items (order_id, food_id, food_name, quantity, price_per_item) "
         "VALUES (:o, :f, :n, :q, :p)"));
-    for (const CartItem &item : items) {
-        q.bindValue(QStringLiteral(":o"), orderId);
-        q.bindValue(QStringLiteral(":f"), item.foodData[QLatin1String("id")].toInt());
-        q.bindValue(QStringLiteral(":n"), item.foodData[QLatin1String("name")].toString());
-        q.bindValue(QStringLiteral(":q"), item.quantity);
-        q.bindValue(QStringLiteral(":p"), item.foodData[QLatin1String("price")].toDouble());
-        if (!q.exec()) {
-            qWarning() << "addOrderItems failed:" << q.lastError().text();
+
+    double subtotal = 0.0;
+    for (auto it = items.constBegin(); it != items.constEnd(); ++it) {
+        const int foodId = it.key();
+        const int quantity = it.value().quantity;
+        if (foodId <= 0 || quantity < 1 || quantity > 99) {
+            m_db.rollback();
+            return false;
+        }
+
+        menu.bindValue(QStringLiteral(":food"), foodId);
+        menu.bindValue(QStringLiteral(":restaurant"), restaurantId);
+        if (!menu.exec() || !menu.next()) {
+            m_db.rollback(); // unknown dish or dish owned by another restaurant
+            return false;
+        }
+
+        const QString name = menu.value(QStringLiteral("name")).toString();
+        const double price = menu.value(QStringLiteral("price")).toDouble();
+        menu.finish();
+        if (price <= 0.0 || price > 1.0e12 || price != price) {
+            m_db.rollback();
+            return false;
+        }
+        subtotal += price * quantity;
+        if (subtotal > 1.0e14) {
+            m_db.rollback();
+            return false;
+        }
+
+        insert.bindValue(QStringLiteral(":o"), orderId);
+        insert.bindValue(QStringLiteral(":f"), foodId);
+        insert.bindValue(QStringLiteral(":n"), name);
+        insert.bindValue(QStringLiteral(":q"), quantity);
+        insert.bindValue(QStringLiteral(":p"), price);
+        if (!insert.exec()) {
+            qWarning() << "addOrderItems failed:" << insert.lastError().text();
             m_db.rollback();
             return false;
         }
     }
+
+    double discount = 0.0;
+    if (!couponCode.isEmpty()) {
+        const CouponResult coupon = validateCoupon(couponCode, subtotal);
+        if (!coupon.ok) {
+            m_db.rollback();
+            return false;
+        }
+        discount = coupon.discount;
+    }
+
+    insert.finish();
+
+    QSqlQuery updateTotal(m_db);
+    updateTotal.prepare(QStringLiteral(
+        "UPDATE orders SET total_price = :total, discount = :discount WHERE id = :id"));
+    updateTotal.bindValue(QStringLiteral(":total"), subtotal - discount);
+    updateTotal.bindValue(QStringLiteral(":discount"), discount);
+    updateTotal.bindValue(QStringLiteral(":id"), orderId);
+    if (!updateTotal.exec() || updateTotal.numRowsAffected() != 1) {
+        m_db.rollback();
+        return false;
+    }
+    updateTotal.finish();
+
     return m_db.commit();
+}
+
+bool DataBaseHandler::placeOrderAtomically(const QJsonObject &orderData,
+                                           const QMap<int, CartItem> &items, int customerId,
+                                           const QString &requestId, int *orderId,
+                                           double *finalTotal, QString *errorMessage)
+{
+    if (orderId)
+        *orderId = -1;
+    if (finalTotal)
+        *finalTotal = 0.0;
+    auto fail = [this, errorMessage](const QString &message) {
+        m_db.rollback();
+        if (errorMessage)
+            *errorMessage = message;
+        return false;
+    };
+
+    const int restaurantId = orderData.value(QLatin1String("restaurant_id")).toInt();
+    const QString paymentMethod =
+        orderData.value(QLatin1String("payment_method")).toString().trimmed();
+    const QString couponCode = orderData.value(QLatin1String("coupon_code")).toString().trimmed();
+    if (requestId.size() > 64 || customerId <= 0 || restaurantId <= 0 || items.isEmpty() ||
+        items.size() > 50 ||
+        (paymentMethod != QLatin1String("cash") && paymentMethod != QLatin1String("wallet"))) {
+        if (errorMessage)
+            *errorMessage = QStringLiteral("اطلاعات سفارش معتبر نیست.");
+        return false;
+    }
+    if (!m_db.transaction()) {
+        if (errorMessage)
+            *errorMessage = QStringLiteral("شروع تراکنش سفارش ناموفق بود.");
+        return false;
+    }
+
+    QSqlQuery customer(m_db);
+    customer.prepare(QStringLiteral(
+        "SELECT 1 FROM users WHERE id = :id AND role = 'customer' AND is_active = 1"));
+    customer.bindValue(QStringLiteral(":id"), customerId);
+    if (!customer.exec() || !customer.next())
+        return fail(QStringLiteral("حساب مشتری معتبر یا فعال نیست."));
+    customer.finish();
+
+    QSqlQuery restaurant(m_db);
+    restaurant.prepare(QStringLiteral("SELECT 1 FROM users WHERE id = :id AND role = 'restaurant' "
+                                      "AND is_active = 1 AND is_approved = 1"));
+    restaurant.bindValue(QStringLiteral(":id"), restaurantId);
+    if (!restaurant.exec() || !restaurant.next())
+        return fail(QStringLiteral("رستوران معتبر یا فعال نیست."));
+    restaurant.finish();
+
+    if (!requestId.isEmpty()) {
+        QSqlQuery previous(m_db);
+        previous.prepare(
+            QStringLiteral("SELECT id, total_price FROM orders WHERE customer_id = :customer "
+                           "AND client_request_id = :request_id"));
+        previous.bindValue(QStringLiteral(":customer"), customerId);
+        previous.bindValue(QStringLiteral(":request_id"), requestId);
+        if (!previous.exec())
+            return fail(QStringLiteral("بررسی شناسه درخواست ناموفق بود."));
+        if (previous.next()) {
+            const int previousId = previous.value(QStringLiteral("id")).toInt();
+            const double previousTotal = previous.value(QStringLiteral("total_price")).toDouble();
+            previous.finish();
+            if (!m_db.commit()) {
+                m_db.rollback();
+                if (errorMessage)
+                    *errorMessage = QStringLiteral("بازیابی سفارش قبلی ناموفق بود.");
+                return false;
+            }
+            if (orderId)
+                *orderId = previousId;
+            if (finalTotal)
+                *finalTotal = previousTotal;
+            if (errorMessage)
+                errorMessage->clear();
+            return true;
+        }
+    }
+
+    QSqlQuery menu(m_db);
+    menu.prepare(QStringLiteral(
+        "SELECT name, price FROM foods WHERE id = :food AND restaurant_id = :restaurant"));
+    QSqlQuery insertItem(m_db);
+    insertItem.prepare(QStringLiteral(
+        "INSERT INTO order_items (order_id, food_id, food_name, quantity, price_per_item) "
+        "VALUES (:order_id, :food_id, :name, :quantity, :price)"));
+
+    double subtotal = 0.0;
+    for (auto it = items.constBegin(); it != items.constEnd(); ++it) {
+        const int foodId = it.key();
+        const int quantity = it.value().quantity;
+        if (foodId <= 0 || quantity < 1 || quantity > 99)
+            return fail(QStringLiteral("تعداد یا شناسه یکی از غذاها معتبر نیست."));
+
+        menu.bindValue(QStringLiteral(":food"), foodId);
+        menu.bindValue(QStringLiteral(":restaurant"), restaurantId);
+        if (!menu.exec() || !menu.next())
+            return fail(QStringLiteral("یکی از غذاها متعلق به این رستوران نیست یا حذف شده است."));
+
+        const QString name = menu.value(QStringLiteral("name")).toString();
+        const double price = menu.value(QStringLiteral("price")).toDouble();
+        if (name.trimmed().isEmpty() || !(price > 0.0) || price > 1.0e12)
+            return fail(QStringLiteral("قیمت یا نام یکی از غذاها معتبر نیست."));
+
+        subtotal += price * quantity;
+        if (!(subtotal > 0.0) || subtotal > 1.0e14)
+            return fail(QStringLiteral("مبلغ سفارش خارج از محدوده مجاز است."));
+    }
+    menu.finish();
+
+    double discount = 0.0;
+    int couponId = -1;
+    if (!couponCode.isEmpty()) {
+        const CouponResult coupon = validateCoupon(couponCode, subtotal);
+        if (!coupon.ok)
+            return fail(coupon.message);
+        discount = coupon.discount;
+        couponId = coupon.couponId;
+    }
+    const double total = subtotal - discount;
+    if (!(total > 0.0) || total > 1.0e14)
+        return fail(QStringLiteral("مبلغ نهایی سفارش معتبر نیست."));
+
+    QSqlQuery insertOrder(m_db);
+    insertOrder.prepare(QStringLiteral(
+        "INSERT INTO orders (restaurant_id, customer_id, total_price, status, created_at, "
+        "discount, coupon_code, payment_method, scheduled_for, client_request_id) "
+        "VALUES (:restaurant, :customer, :total, 'pending', datetime('now','localtime'), "
+        ":discount, :coupon, :payment, :scheduled, :request_id)"));
+    insertOrder.bindValue(QStringLiteral(":restaurant"), restaurantId);
+    insertOrder.bindValue(QStringLiteral(":customer"), customerId);
+    insertOrder.bindValue(QStringLiteral(":total"), total);
+    insertOrder.bindValue(QStringLiteral(":discount"), discount);
+    insertOrder.bindValue(QStringLiteral(":coupon"), couponCode.toUpper());
+    insertOrder.bindValue(QStringLiteral(":payment"), paymentMethod);
+    insertOrder.bindValue(QStringLiteral(":scheduled"),
+                          orderData.value(QLatin1String("scheduled_for")).toString());
+    insertOrder.bindValue(QStringLiteral(":request_id"), requestId);
+    if (!insertOrder.exec())
+        return fail(QStringLiteral("ثبت اطلاعات سفارش در پایگاه داده ناموفق بود."));
+    const int newOrderId = insertOrder.lastInsertId().toInt();
+    insertOrder.finish();
+    if (newOrderId <= 0)
+        return fail(QStringLiteral("شناسه سفارش ایجاد نشد."));
+
+    for (auto it = items.constBegin(); it != items.constEnd(); ++it) {
+        menu.bindValue(QStringLiteral(":food"), it.key());
+        menu.bindValue(QStringLiteral(":restaurant"), restaurantId);
+        if (!menu.exec() || !menu.next())
+            return fail(QStringLiteral("منوی رستوران هنگام ثبت سفارش تغییر کرده است."));
+        insertItem.bindValue(QStringLiteral(":order_id"), newOrderId);
+        insertItem.bindValue(QStringLiteral(":food_id"), it.key());
+        insertItem.bindValue(QStringLiteral(":name"), menu.value(0).toString());
+        insertItem.bindValue(QStringLiteral(":quantity"), it.value().quantity);
+        insertItem.bindValue(QStringLiteral(":price"), menu.value(1).toDouble());
+        if (!insertItem.exec())
+            return fail(QStringLiteral("ذخیره اقلام سفارش ناموفق بود."));
+    }
+    menu.finish();
+    insertItem.finish();
+
+    if (paymentMethod == QLatin1String("wallet")) {
+        QSqlQuery debit(m_db);
+        debit.prepare(
+            QStringLiteral("UPDATE users SET balance = balance - :amount "
+                           "WHERE id = :customer AND role = 'customer' AND balance >= :minimum"));
+        debit.bindValue(QStringLiteral(":amount"), total);
+        debit.bindValue(QStringLiteral(":minimum"), total);
+        debit.bindValue(QStringLiteral(":customer"), customerId);
+        if (!debit.exec() || debit.numRowsAffected() != 1)
+            return fail(QStringLiteral("موجودی کیف پول برای مبلغ نهایی سفارش کافی نیست."));
+        debit.finish();
+
+        QSqlQuery walletTx(m_db);
+        walletTx.prepare(QStringLiteral(
+            "INSERT INTO wallet_transactions (user_id, amount, kind, order_id, created_at) "
+            "VALUES (:user, :amount, 'payment', :order, datetime('now','localtime'))"));
+        walletTx.bindValue(QStringLiteral(":user"), customerId);
+        walletTx.bindValue(QStringLiteral(":amount"), total);
+        walletTx.bindValue(QStringLiteral(":order"), newOrderId);
+        if (!walletTx.exec())
+            return fail(QStringLiteral("ثبت تراکنش کیف پول ناموفق بود."));
+        walletTx.finish();
+    }
+
+    if (couponId > 0) {
+        QSqlQuery consume(m_db);
+        consume.prepare(QStringLiteral("UPDATE coupons SET used_count = used_count + 1 "
+                                       "WHERE id = :id AND is_active = 1 "
+                                       "AND (max_uses = 0 OR used_count < max_uses) "
+                                       "AND (expires_at IS NULL OR expires_at = '' "
+                                       "OR expires_at >= datetime('now','localtime'))"));
+        consume.bindValue(QStringLiteral(":id"), couponId);
+        if (!consume.exec() || consume.numRowsAffected() != 1)
+            return fail(QStringLiteral("ظرفیت یا اعتبار کد تخفیف در همین لحظه تغییر کرده است."));
+        consume.finish();
+    }
+
+    if (!m_db.commit()) {
+        m_db.rollback();
+        if (errorMessage)
+            *errorMessage = QStringLiteral("ثبت نهایی سفارش ناموفق بود.");
+        return false;
+    }
+    if (orderId)
+        *orderId = newOrderId;
+    if (finalTotal)
+        *finalTotal = total;
+    if (errorMessage)
+        errorMessage->clear();
+    return true;
+}
+
+bool DataBaseHandler::deleteOrder(int orderId)
+{
+    if (orderId <= 0)
+        return false;
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("DELETE FROM orders WHERE id = :id"));
+    q.bindValue(QStringLiteral(":id"), orderId);
+    return q.exec() && q.numRowsAffected() == 1;
 }
 
 bool DataBaseHandler::updateOrderStatus(int orderId, const QString &newStatus)
@@ -807,8 +1119,24 @@ bool DataBaseHandler::updateOrderStatus(int orderId, const QString &newStatus)
 bool DataBaseHandler::submitReview(int orderId, int restaurantId, int customerId, int rating,
                                    const QString &comment)
 {
-    if (!m_db.transaction())
+    if (orderId <= 0 || restaurantId <= 0 || customerId <= 0 || rating < 1 || rating > 5 ||
+        comment.size() > 2000 || !m_db.transaction())
         return false;
+
+    // Enforce delivery and ownership in the data layer too, because reviews
+    // can be submitted by local clients without going through the TCP server.
+    QSqlQuery eligible(m_db);
+    eligible.prepare(QStringLiteral(
+        "SELECT 1 FROM orders WHERE id = :o AND restaurant_id = :r AND customer_id = :c "
+        "AND status = 'delivered' AND COALESCE(review_submitted, 0) = 0"));
+    eligible.bindValue(QStringLiteral(":o"), orderId);
+    eligible.bindValue(QStringLiteral(":r"), restaurantId);
+    eligible.bindValue(QStringLiteral(":c"), customerId);
+    if (!eligible.exec() || !eligible.next()) {
+        m_db.rollback();
+        return false;
+    }
+    eligible.finish();
 
     QSqlQuery insert(m_db);
     insert.prepare(QStringLiteral(
@@ -824,16 +1152,30 @@ bool DataBaseHandler::submitReview(int orderId, int restaurantId, int customerId
         m_db.rollback();
         return false;
     }
+    insert.finish();
 
     QSqlQuery flag(m_db);
     flag.prepare(QStringLiteral("UPDATE orders SET review_submitted = 1 WHERE id = :id"));
     flag.bindValue(QStringLiteral(":id"), orderId);
-    if (!flag.exec()) {
+    if (!flag.exec() || flag.numRowsAffected() != 1) {
         m_db.rollback();
         return false;
     }
+    flag.finish();
 
     return m_db.commit();
+}
+
+QHash<int, QPair<double, int>> DataBaseHandler::restaurantRatings()
+{
+    QHash<int, QPair<double, int>> ratings;
+    QSqlQuery q(m_db);
+    if (!q.exec(QStringLiteral("SELECT restaurant_id, AVG(rating), COUNT(*) FROM reviews "
+                               "GROUP BY restaurant_id")))
+        return ratings;
+    while (q.next())
+        ratings.insert(q.value(0).toInt(), qMakePair(q.value(1).toDouble(), q.value(2).toInt()));
+    return ratings;
 }
 
 QSqlQuery DataBaseHandler::getReviews()
@@ -875,6 +1217,7 @@ bool DataBaseHandler::chargeWallet(int userId, double amount, const QString &not
         m_db.rollback();
         return false;
     }
+    upd.finish();
 
     QSqlQuery tx(m_db);
     tx.prepare(
@@ -887,6 +1230,7 @@ bool DataBaseHandler::chargeWallet(int userId, double amount, const QString &not
         m_db.rollback();
         return false;
     }
+    tx.finish();
     return m_db.commit();
 }
 
@@ -909,6 +1253,7 @@ bool DataBaseHandler::payFromWallet(int userId, double amount, int orderId)
         m_db.rollback(); // insufficient funds (or unknown user)
         return false;
     }
+    upd.finish();
 
     QSqlQuery tx(m_db);
     tx.prepare(QStringLiteral(
@@ -921,6 +1266,7 @@ bool DataBaseHandler::payFromWallet(int userId, double amount, int orderId)
         m_db.rollback();
         return false;
     }
+    tx.finish();
     return m_db.commit();
 }
 
@@ -980,11 +1326,11 @@ bool DataBaseHandler::consumeCoupon(int couponId)
     if (couponId <= 0)
         return false;
     QSqlQuery q(m_db);
-    q.prepare(QStringLiteral(
-        "UPDATE coupons SET used_count = used_count + 1 "
-        "WHERE id = :id AND is_active = 1 "
-        "AND (max_uses = 0 OR used_count < max_uses) "
-        "AND (expires_at IS NULL OR expires_at = '' OR expires_at >= datetime('now','localtime'))"));
+    q.prepare(QStringLiteral("UPDATE coupons SET used_count = used_count + 1 "
+                             "WHERE id = :id AND is_active = 1 "
+                             "AND (max_uses = 0 OR used_count < max_uses) "
+                             "AND (expires_at IS NULL OR expires_at = '' "
+                             "OR expires_at >= datetime('now','localtime'))"));
     q.bindValue(QStringLiteral(":id"), couponId);
     return q.exec() && q.numRowsAffected() > 0;
 }
@@ -1074,8 +1420,29 @@ bool DataBaseHandler::replaceMealPlan(int restaurantId, const QHash<int, QList<i
             return false; // the same dish twice on one day
     }
 
-    if (!m_db.transaction())
+    if (!validateRestaurant(restaurantId) || !m_db.transaction())
         return false;
+
+    // A meal plan may only reference dishes belonging to this restaurant.
+    // Validate before deleting the currently published plan.
+    QSqlQuery belongsToRestaurant(m_db);
+    belongsToRestaurant.prepare(
+        QStringLiteral("SELECT 1 FROM foods WHERE id = :food AND restaurant_id = :restaurant"));
+    for (auto it = plan.constBegin(); it != plan.constEnd(); ++it) {
+        for (const int foodId : it.value()) {
+            if (foodId <= 0) {
+                m_db.rollback();
+                return false;
+            }
+            belongsToRestaurant.bindValue(QStringLiteral(":food"), foodId);
+            belongsToRestaurant.bindValue(QStringLiteral(":restaurant"), restaurantId);
+            if (!belongsToRestaurant.exec() || !belongsToRestaurant.next()) {
+                m_db.rollback();
+                return false;
+            }
+            belongsToRestaurant.finish();
+        }
+    }
 
     QSqlQuery clear(m_db);
     clear.prepare(QStringLiteral("DELETE FROM meal_plans WHERE restaurant_id = :r"));
@@ -1085,6 +1452,7 @@ bool DataBaseHandler::replaceMealPlan(int restaurantId, const QHash<int, QList<i
         m_db.rollback();
         return false;
     }
+    clear.finish();
 
     QSqlQuery insert(m_db);
     insert.prepare(QStringLiteral("INSERT INTO meal_plans (restaurant_id, food_id, weekday) "
@@ -1101,6 +1469,7 @@ bool DataBaseHandler::replaceMealPlan(int restaurantId, const QHash<int, QList<i
             }
         }
     }
+    insert.finish();
 
     if (!m_db.commit()) {
         m_db.rollback();

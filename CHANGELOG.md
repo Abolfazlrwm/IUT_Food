@@ -3,6 +3,102 @@
 All notable changes to IUT-Food are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly loosely).
 
+## [2.18.0] - 2026-12-06
+
+The storefront release: the customer side is rebuilt around the layout
+the delivery marketplaces converged on (SnappFood, Uber Eats, DoorDash) -
+app bar with search and a live cart button, an offer banner, cuisine
+chips and a grid of restaurant cards - on top of a single token-based
+design system for both themes.  It also fixes a set of real bugs the
+v2.17 redesign had introduced or left behind.
+
+### Fixed
+- **The launcher's customer and restaurant buttons did nothing** - the
+  redesign overwrote their `objectName` in `mainwindow.ui` for styling,
+  which silently broke Qt's name-based `on_<object>_clicked`
+  auto-connection (only the admin button had been rewired by hand).  Every
+  launcher button is now connected explicitly and styling uses a
+  `uiClass` dynamic property, so object names stay unique.
+- **The customer home's category chips, "browse" and "history" buttons
+  were dead** for the same reason (`findChild` looked up names the form
+  had renamed); the second and third launcher cards were unstyled
+  (duplicate `roleCard` names became `roleCard1/2`).
+- **Customer home layout overlapped** at its default size (the search row
+  was drawn over the hero banner).
+- **Toolbar icons were blank on stock Qt installs** - they were WebP,
+  which Qt only decodes with the optional Image Formats add-on; shipped as
+  PNG now.
+- **Menu rows were clipped** (spin box, price and button squeezed into a
+  row narrower than its content, with a horizontal scrollbar) and the
+  **login dialog squashed the server fields** into unreadable slivers
+  because of a fixed height shorter than its content.
+- **Order tracker**: a delivered order showed its last step as still "in
+  progress", and the step text was hard-coded near-black - unreadable on
+  the dark theme; it now follows the theme and recolours on a live switch.
+- **Switching accounts left the previous window alive**: a second
+  customer login only hid the old `Client`, which stayed connected to the
+  push notifications and kept ringing; a different restaurant account
+  reused the previous kitchen's dashboard.  Both are disposed of now
+  (without their `destroyed()` handlers clearing the new window).
+- **Menus of server-only restaurants opened empty** - `MenuDialog` read
+  only the local database; it now also asks the server
+  (`get_menu_items_for_restaurant`) and merges the answer.
+- **The cart could not be edited** and a dish from a second kitchen was
+  only rejected at checkout; the basket now has − n + controls and asks
+  "empty the cart and add this?" at add time (one order = one kitchen).
+- **Coupons were applied blind** - the checkout now previews the code with
+  the server's read-only `validate_coupon` and shows the discount (or the
+  server's reason) before paying; the order transaction still re-validates.
+- **MSVC build** - the shared theme template is split into several string
+  literals (MSVC rejects a single literal over ~16 KB, error C2026), and
+  `SessionManager::revoke` no longer compares a `bool` with `>` (C4804).
+- **Android E2E**: the login dialog's connection-settings fold button was a
+  *checkable* button kept checked on Android; the E2E asserts that no
+  checkable control stays checked after TLS is switched off, so it failed.
+  Android now shows the panel without any fold button, and the desktop
+  fold button is a plain (non-checkable) button.  Enter no longer fires the
+  login twice (an extra `returnPressed` hook duplicated the default button).
+- Hard-coded light-blue selection and text colours in the restaurant list
+  delegate and the menu rows that clashed with both themes.
+
+### Added
+- **Customer home** (`Client::buildHome`): app bar (brand, search with
+  instant grid filtering + Enter for the full dish search, orders &
+  wallet, theme toggle, cart button with item count and total), offer
+  banner with the welcome coupon, cuisine chips generated from the data,
+  zone filter, favourites-only switch, empty states, and a reflowing grid
+  of **`RestaurantCard`s** (painted cover in a stable accent colour,
+  monogram, cuisine/zone, ★ average rating from the reviews table, price
+  range, favourite heart).
+- **Store-page menu**: header card with rating and weekly-plan button,
+  dish cards with a quantity stepper, and a sticky "your cart" bar that
+  jumps straight to checkout.
+- **Receipt-style checkout**: lines, subtotal, discount and payable total;
+  payment chosen with option cards that show the wallet balance (server
+  value when connected) and block the obviously failing "wallet balance
+  too low" case.
+- **`Toast`** snackbar notifications ("added to cart", "order placed").
+- **`UiFormat`** - prices everywhere read like a Persian app:
+  `۲۵۰٬۰۰۰ تومان` (Persian digits, thousands separator); order history now
+  shows each order's total.
+- **`UiIcons`** - heart, star, sun/moon and check icons painted at
+  runtime, because the bundled Vazirmatn font has no such glyphs (they
+  rendered blank on machines without a fallback font).
+- Login: folded "connection settings" panel with a one-line summary
+  (always unfolded on Android so the E2E drive still reaches the TLS
+  switch), show-password, Enter to sign in, coloured error/success messages.
+- `DataBaseHandler::restaurantRatings()`; `ShoppingCart::setQuantity`,
+  `removeItem`, `itemCount`, `restaurantId`, `restaurantName`.
+- `scripts/screenshot_driver.pro` - qmake build of the screenshot driver
+  (also captures the cart popup and dark menu/tracker now).
+
+### Changed
+- **ThemeManager** renders both themes from one stylesheet template and
+  two palettes of design tokens (the two hand-kept copies had drifted);
+  painted widgets read the same tokens via `ThemeManager::color()`.
+- Admin tables stretch to the panel width; destructive moderation buttons
+  use the danger style.
+
 ## [2.17.0] - 2026-12-04
 
 The on-device proof release: CI now boots the shipped client sources on a

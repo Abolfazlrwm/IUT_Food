@@ -1,10 +1,13 @@
 #include "profilepanel.h"
+#include "uiformat.h"
 #include "databasehandler.h"
 #include "networkmanager.h"
 #include "orderstatus.h"
 
 #include <QDebug>
 #include <QFormLayout>
+#include <QFrame>
+#include <QJsonArray>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -23,7 +26,18 @@ ProfilePanel::ProfilePanel(DataBaseHandler *dbHandler, int userId, const QString
     : QWidget(parent), m_dbHandler(dbHandler), m_userId(userId), m_username(username)
 {
     setLayoutDirection(Qt::RightToLeft);
-    setFixedSize(580, 560);
+    resize(920, 660);
+    setMinimumSize(780, 560);
+    setWindowTitle(QStringLiteral("پروفایل کاربری"));
+    NetworkManager &net = NetworkManager::instance();
+    connect(&net, &NetworkManager::jsonReceived, this, &ProfilePanel::onServerJsonReceived);
+    connect(&net, &NetworkManager::sessionEstablished, this,
+            [this](bool success, const QString &role, int) {
+                if (success && role == QLatin1String("customer")) {
+                    refreshHistory();
+                    refreshWallet();
+                }
+            });
     setupUi();
 }
 
@@ -31,6 +45,14 @@ void ProfilePanel::refreshHistory()
 {
     if (!m_historyList || !m_dbHandler)
         return;
+
+    NetworkManager &net = NetworkManager::instance();
+    if (net.isConnected() && net.hasSession()) {
+        m_historyList->clear();
+        m_historyList->addItem(QStringLiteral("در حال دریافت تاریخچه از سرور…"));
+        net.sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("get_my_orders")}});
+        return;
+    }
 
     m_historyList->clear();
 
@@ -44,9 +66,11 @@ void ProfilePanel::refreshHistory()
         const QString payment = query.value(QStringLiteral("payment_method")).toString();
         const double discount = query.value(QStringLiteral("discount")).toDouble();
 
-        QString displayText = QStringLiteral("سفارش #%1 — %2 — وضعیت: %3")
-                                  .arg(orderId)
-                                  .arg(restaurant, OrderStatus::toPersian(status));
+        QString displayText =
+            QStringLiteral("سفارش #%1 — %2 — %3 — وضعیت: %4")
+                .arg(UiFormat::persianNumber(orderId), restaurant,
+                     UiFormat::price(query.value(QStringLiteral("total_price")).toDouble()),
+                     OrderStatus::toPersian(status));
         const QString scheduledFor = query.value(QStringLiteral("scheduled_for")).toString();
         if (!scheduledFor.isEmpty()) {
             const QDateTime pickup = QDateTime::fromString(scheduledFor, Qt::ISODate);
@@ -56,8 +80,7 @@ void ProfilePanel::refreshHistory()
                                           : scheduledFor);
         }
         if (discount > 0)
-            displayText +=
-                QStringLiteral(" — تخفیف: %1 تومان").arg(QString::number(discount, 'f', 0));
+            displayText += QStringLiteral(" — تخفیف: %1").arg(UiFormat::price(discount));
         if (payment == QLatin1String("wallet"))
             displayText += QStringLiteral(" — کیف پول");
         auto *item = new QListWidgetItem(displayText, m_historyList);
@@ -69,10 +92,21 @@ void ProfilePanel::refreshWallet()
 {
     if (!m_dbHandler)
         return;
+    NetworkManager &net = NetworkManager::instance();
+    if (net.isConnected() && net.hasSession()) {
+        if (m_walletBalanceLabel)
+            m_walletBalanceLabel->setText(QStringLiteral("در حال دریافت موجودی…"));
+        if (m_walletTxList)
+            m_walletTxList->clear();
+        net.sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("get_wallet_balance")},
+                                 {QStringLiteral("user_id"), m_userId}});
+        net.sendJson(
+            QJsonObject{{QStringLiteral("command"), QStringLiteral("get_wallet_transactions")},
+                        {QStringLiteral("user_id"), m_userId}});
+        return;
+    }
     if (m_walletBalanceLabel)
-        m_walletBalanceLabel->setText(
-            QStringLiteral("%1 تومان")
-                .arg(QString::number(m_dbHandler->getWalletBalance(m_userId), 'f', 0)));
+        m_walletBalanceLabel->setText(UiFormat::price(m_dbHandler->getWalletBalance(m_userId)));
     if (m_walletTxList) {
         m_walletTxList->clear();
         QSqlQuery tx = m_dbHandler->getWalletTransactions(m_userId);
@@ -82,26 +116,164 @@ void ProfilePanel::refreshWallet()
             const int orderId = tx.value(QStringLiteral("order_id")).toInt();
             QString text;
             if (kind == QLatin1String("topup"))
-                text =
-                    QStringLiteral("شارژ کیف پول — %1 تومان").arg(QString::number(amount, 'f', 0));
+                text = QStringLiteral("شارژ کیف پول — %1").arg(UiFormat::price(amount));
             else
-                text = QStringLiteral("پرداخت سفارش #%1 — %2 تومان")
-                           .arg(orderId)
-                           .arg(QString::number(amount, 'f', 0));
+                text = QStringLiteral("پرداخت سفارش #%1 — %2")
+                           .arg(UiFormat::persianNumber(orderId), UiFormat::price(amount));
             text += QStringLiteral("  (%1)").arg(tx.value(QStringLiteral("created_at")).toString());
             m_walletTxList->addItem(text);
         }
     }
 }
 
+void ProfilePanel::onServerJsonReceived(const QJsonObject &response)
+{
+    const QString command = response.value(QLatin1String("command")).toString();
+    if (command == QLatin1String("get_my_orders") &&
+        response.value(QLatin1String("success")).toBool()) {
+        m_remoteOrders.clear();
+        if (m_historyList)
+            m_historyList->clear();
+        const QJsonArray orders = response.value(QLatin1String("data")).toArray();
+        for (const QJsonValue &value : orders) {
+            const QJsonObject order = value.toObject();
+            const int orderId = order.value(QLatin1String("id")).toInt();
+            if (orderId <= 0)
+                continue;
+            m_remoteOrders.insert(orderId, order);
+
+            QString displayText =
+                QStringLiteral("سفارش #%1 — %2 — %3 — وضعیت: %4")
+                    .arg(UiFormat::persianNumber(orderId),
+                         order.value(QLatin1String("restaurant_name")).toString(),
+                         UiFormat::price(order.value(QLatin1String("total_price")).toDouble()),
+                         OrderStatus::toPersian(order.value(QLatin1String("status")).toString()));
+            const QString scheduledFor = order.value(QLatin1String("scheduled_for")).toString();
+            if (!scheduledFor.isEmpty())
+                displayText += QStringLiteral(" — تحویل رزروشده: %1").arg(scheduledFor);
+            const double discount = order.value(QLatin1String("discount")).toDouble();
+            if (discount > 0.0)
+                displayText += QStringLiteral(" — تخفیف: %1").arg(UiFormat::price(discount));
+            if (order.value(QLatin1String("payment_method")).toString() == QLatin1String("wallet"))
+                displayText += QStringLiteral(" — کیف پول");
+            auto *item = new QListWidgetItem(displayText, m_historyList);
+            item->setData(Qt::UserRole, orderId);
+        }
+        if (m_historyList && orders.isEmpty())
+            m_historyList->addItem(
+                QStringLiteral("هنوز سفارشی ثبت نکرده‌اید."));
+        return;
+    }
+
+    if (command == QLatin1String("get_wallet_balance") && m_walletBalanceLabel) {
+        m_walletBalanceLabel->setText(
+            UiFormat::price(response.value(QLatin1String("balance")).toDouble()));
+        return;
+    }
+
+    if (command == QLatin1String("get_wallet_transactions") && m_walletTxList &&
+        response.value(QLatin1String("success")).toBool()) {
+        m_walletTxList->clear();
+        const QJsonArray transactions = response.value(QLatin1String("data")).toArray();
+        for (const QJsonValue &value : transactions) {
+            const QJsonObject tx = value.toObject();
+            const double amount = tx.value(QLatin1String("amount")).toDouble();
+            const int orderId = tx.value(QLatin1String("order_id")).toInt();
+            const QString kind = tx.value(QLatin1String("kind")).toString();
+            QString text =
+                (kind == QLatin1String("topup"))
+                    ? QStringLiteral("شارژ کیف پول — %1").arg(UiFormat::price(amount))
+                    : QStringLiteral("پرداخت سفارش #%1 — %2")
+                          .arg(UiFormat::persianNumber(orderId), UiFormat::price(amount));
+            text += QStringLiteral(" (%1)").arg(tx.value(QLatin1String("created_at")).toString());
+            m_walletTxList->addItem(text);
+        }
+        return;
+    }
+
+    if (command == QLatin1String("update_order_status") && m_pendingStatusOrderId > 0) {
+        const int orderId = m_pendingStatusOrderId;
+        m_pendingStatusOrderId = -1;
+        if (response.value(QLatin1String("success")).toBool()) {
+            if (m_remoteOrders.contains(orderId)) {
+                QJsonObject order = m_remoteOrders.value(orderId);
+                order[QLatin1String("status")] = QString(OrderStatus::Delivered);
+                m_remoteOrders.insert(orderId, order);
+            }
+            loadOrderDetails(orderId);
+        } else {
+            QMessageBox::warning(this, QStringLiteral("خطا"),
+                                 response.value(QLatin1String("message")).toString().isEmpty()
+                                     ? QStringLiteral("سرور تغییر وضعیت سفارش را نپذیرفت.")
+                                     : response.value(QLatin1String("message")).toString());
+            loadOrderDetails(orderId);
+        }
+        return;
+    }
+
+    if (command == QLatin1String("submit_review") && m_pendingReviewOrderId > 0) {
+        const int orderId = m_pendingReviewOrderId;
+        m_pendingReviewOrderId = -1;
+        if (response.value(QLatin1String("success")).toBool()) {
+            if (m_remoteOrders.contains(orderId)) {
+                QJsonObject order = m_remoteOrders.value(orderId);
+                order[QLatin1String("review_submitted")] = true;
+                m_remoteOrders.insert(orderId, order);
+            }
+            loadOrderDetails(orderId);
+            QMessageBox::information(this, QStringLiteral("ثبت نظر"),
+                                     QStringLiteral("نظر شما با موفقیت ثبت شد."));
+        } else {
+            loadOrderDetails(orderId);
+            QMessageBox::warning(this, QStringLiteral("ثبت نظر"),
+                                 QStringLiteral("سرور نتوانست نظر را ثبت کند."));
+        }
+        return;
+    }
+
+    if (response.value(QLatin1String("type")).toString() ==
+        QLatin1String("order_status_update_notification")) {
+        const QJsonObject data = response.value(QLatin1String("data")).toObject();
+        const int orderId = data.value(QLatin1String("order_id")).toInt();
+        if (m_remoteOrders.contains(orderId)) {
+            QJsonObject order = m_remoteOrders.value(orderId);
+            order[QLatin1String("status")] = data.value(QLatin1String("new_status")).toString();
+            m_remoteOrders.insert(orderId, order);
+            if (orderId == m_currentOrderId)
+                loadOrderDetails(orderId);
+        }
+    }
+}
+
 void ProfilePanel::setupUi()
 {
-    auto *mainLayout = new QHBoxLayout(this);
-    mainLayout->setContentsMargins(8, 8, 8, 8);
-    mainLayout->setSpacing(8);
+    auto *rootLayout = new QVBoxLayout(this);
+    rootLayout->setContentsMargins(24, 22, 24, 24);
+    rootLayout->setSpacing(16);
+
+    auto *header = new QFrame(this);
+    header->setObjectName(QStringLiteral("sectionPanel"));
+    auto *headerLayout = new QVBoxLayout(header);
+    headerLayout->setContentsMargins(20, 16, 20, 16);
+    headerLayout->setSpacing(4);
+    auto *title = new QLabel(QStringLiteral("پروفایل و حساب کاربری"), header);
+    title->setObjectName(QStringLiteral("pageHeaderTitle"));
+    QString subtitleText = QStringLiteral("تاریخچه سفارش‌ها، کیف پول و");
+    subtitleText += QStringLiteral(" اطلاعات حساب خود را مدیریت کنید.");
+    auto *subtitle = new QLabel(subtitleText, header);
+    subtitle->setObjectName(QStringLiteral("pageHeaderSubtitle"));
+    headerLayout->addWidget(title);
+    headerLayout->addWidget(subtitle);
+    rootLayout->addWidget(header);
+
+    auto *mainLayout = new QHBoxLayout;
+    mainLayout->setContentsMargins(0, 0, 0, 0);
+    mainLayout->setSpacing(16);
 
     m_navigationList = new QListWidget(this);
-    m_navigationList->setFixedWidth(170);
+    m_navigationList->setObjectName(QStringLiteral("profileNavigation"));
+    m_navigationList->setFixedWidth(205);
+    m_navigationList->setSpacing(3);
     m_navigationList->addItem(QStringLiteral("تاریخچه سفارشات"));
     m_navigationList->addItem(QStringLiteral("کیف پول"));
     m_navigationList->addItem(QStringLiteral("تنظیمات پروفایل"));
@@ -112,8 +284,10 @@ void ProfilePanel::setupUi()
     m_contentStack->addWidget(createSettingsPage());    // index 2
     m_contentStack->addWidget(createOrderDetailPage()); // index 3
 
-    mainLayout->addWidget(m_contentStack, 1);
+    m_contentStack->setObjectName(QStringLiteral("profileContentStack"));
     mainLayout->addWidget(m_navigationList);
+    mainLayout->addWidget(m_contentStack, 1);
+    rootLayout->addLayout(mainLayout, 1);
 
     connect(m_navigationList, &QListWidget::currentRowChanged, this, [this](int index) {
         if (index < 0)
@@ -159,6 +333,26 @@ void ProfilePanel::reorderSelectedOrder()
         return;
     const int orderId = item->data(Qt::UserRole).toInt();
 
+    if (m_remoteOrders.contains(orderId)) {
+        const QJsonObject order = m_remoteOrders.value(orderId);
+        const int restaurantId = order.value(QLatin1String("restaurant_id")).toInt();
+        int added = 0;
+        for (const QJsonValue &value : order.value(QLatin1String("items")).toArray()) {
+            const QJsonObject row = value.toObject();
+            QJsonObject foodData{
+                {QStringLiteral("id"), row.value(QLatin1String("food_id")).toInt()},
+                {QStringLiteral("name"), row.value(QLatin1String("food_name")).toString()},
+                {QStringLiteral("price"), row.value(QLatin1String("price_per_item")).toDouble()},
+                {QStringLiteral("restaurant_id"), restaurantId}};
+            emit reorderRequested(foodData, row.value(QLatin1String("quantity")).toInt());
+            ++added;
+        }
+        if (added > 0)
+            QMessageBox::information(this, QStringLiteral("سفارش دوباره"),
+                                     QStringLiteral("%1 آیتم به سبد خرید اضافه شد.").arg(added));
+        return;
+    }
+
     int restaurantId = -1;
     QSqlQuery orderQuery = m_dbHandler->getOrderDetails(orderId);
     if (orderQuery.next())
@@ -195,13 +389,16 @@ QWidget *ProfilePanel::createWalletPage()
 
     auto *balanceBox = new QGroupBox(QStringLiteral("موجودی کیف پول"), page);
     auto *balanceLayout = new QVBoxLayout(balanceBox);
-    m_walletBalanceLabel = new QLabel(QStringLiteral("0 تومان"), balanceBox);
+    m_walletBalanceLabel = new QLabel(UiFormat::price(0), balanceBox);
     m_walletBalanceLabel->setObjectName(QStringLiteral("walletBalanceLabel"));
     m_walletBalanceLabel->setAlignment(Qt::AlignCenter);
     m_walletBalanceLabel->setStyleSheet(QStringLiteral("font-size: 22px; font-weight: bold;"));
     balanceLayout->addWidget(m_walletBalanceLabel);
 
-    auto *chargeButton = new QPushButton(QStringLiteral("شارژ کیف پول"), balanceBox);
+    auto *chargeButton =
+        new QPushButton(QStringLiteral("شارژ کیف پول (درگاه پرداخت هنوز فعال نیست)"), balanceBox);
+    chargeButton->setToolTip(QStringLiteral("شارژ کیف پول تا اتصال درگاه پرداخت غیرفعال است."));
+    chargeButton->setEnabled(false);
     balanceLayout->addWidget(chargeButton);
     layout->addWidget(balanceBox);
 
@@ -209,22 +406,6 @@ QWidget *ProfilePanel::createWalletPage()
     m_walletTxList = new QListWidget(page);
     layout->addWidget(m_walletTxList, 1);
 
-    connect(chargeButton, &QPushButton::clicked, this, [this]() {
-        bool ok = false;
-        const double amount = QInputDialog::getDouble(this, QStringLiteral("شارژ کیف پول"),
-                                                      QStringLiteral("مبلغ (تومان):"), 100000,
-                                                      10000, 50000000, 1000, &ok);
-        if (!ok)
-            return;
-        if (!m_dbHandler->chargeWallet(m_userId, amount, QStringLiteral("شارژ دستی"))) {
-            QMessageBox::warning(this, QStringLiteral("خطا"),
-                                 QStringLiteral("شارژ کیف پول ناموفق بود."));
-            return;
-        }
-        refreshWallet();
-        QMessageBox::information(this, QStringLiteral("شارژ شد"),
-                                 QStringLiteral("کیف پول شما با موفقیت شارژ شد"));
-    });
 
     return page;
 }
@@ -345,23 +526,24 @@ QWidget *ProfilePanel::createOrderDetailPage()
     reviewTextEdit->setMaximumHeight(70);
     auto *submitReviewButton = new QPushButton(QStringLiteral("ثبت نهایی نظر"), ratingBox);
     connect(submitReviewButton, &QPushButton::clicked, this,
-            [this, ratingSpinBox, reviewTextEdit, ratingBox]() {
-                m_currentRating = ratingSpinBox->value();
-                // Save locally (always available) and mirror to the server when online.
-                if (m_dbHandler->submitReview(m_currentOrderId, m_currentRestaurantId, m_userId,
-                                              m_currentRating,
-                                              reviewTextEdit->toPlainText().trimmed())) {
-                    NetworkManager::instance().sendJson(QJsonObject{
-                        {QStringLiteral("command"), QStringLiteral("submit_review")},
-                        {QStringLiteral("order_id"), m_currentOrderId},
-                        {QStringLiteral("rating"), m_currentRating},
-                        {QStringLiteral("review_text"), reviewTextEdit->toPlainText().trimmed()}});
-                    ratingBox->setTitle(QStringLiteral("نظر شما ثبت شد؛ ممنون!"));
-                    ratingBox->setEnabled(false);
-                } else {
-                    QMessageBox::warning(this, QStringLiteral("خطا"),
-                                         QStringLiteral("ثبت نظر ناموفق بود."));
+            [this, ratingSpinBox, reviewTextEdit, submitReviewButton]() {
+                if (m_pendingReviewOrderId > 0)
+                    return;
+                NetworkManager &net = NetworkManager::instance();
+                if (!net.isConnected() || !net.hasSession()) {
+                    QMessageBox::warning(this, QStringLiteral("عدم اتصال"),
+                                         QStringLiteral("برای ثبت نظر باید به سرور متصل باشید."));
+                    return;
                 }
+                m_pendingReviewOrderId = m_currentOrderId;
+                m_pendingReviewRating = ratingSpinBox->value();
+                m_pendingReviewText = reviewTextEdit->toPlainText().trimmed();
+                submitReviewButton->setEnabled(false);
+                net.sendJson(
+                    QJsonObject{{QStringLiteral("command"), QStringLiteral("submit_review")},
+                                {QStringLiteral("order_id"), m_currentOrderId},
+                                {QStringLiteral("rating"), m_pendingReviewRating},
+                                {QStringLiteral("review_text"), m_pendingReviewText}});
             });
     ratingLayout->addRow(QStringLiteral("امتیاز شما:"), ratingSpinBox);
     ratingLayout->addRow(QStringLiteral("متن نظر:"), reviewTextEdit);
@@ -404,17 +586,28 @@ void ProfilePanel::loadOrderDetails(int orderId)
     double discount = 0.0;
     QString couponCode;
     bool alreadyReviewed = false;
-    QSqlQuery orderQuery = m_dbHandler->getOrderDetails(orderId);
-    if (orderQuery.next()) {
-        status = orderQuery.value(QStringLiteral("status")).toString();
-        m_currentRestaurantId = orderQuery.value(QStringLiteral("restaurant_id")).toInt();
-        alreadyReviewed = orderQuery.value(QStringLiteral("review_submitted")).toInt() == 1;
-        paymentMethod = orderQuery.value(QStringLiteral("payment_method")).toString();
-        discount = orderQuery.value(QStringLiteral("discount")).toDouble();
-        couponCode = orderQuery.value(QStringLiteral("coupon_code")).toString();
+    QJsonObject remoteOrder;
+    if (m_remoteOrders.contains(orderId)) {
+        remoteOrder = m_remoteOrders.value(orderId);
+        status = remoteOrder.value(QLatin1String("status")).toString();
+        m_currentRestaurantId = remoteOrder.value(QLatin1String("restaurant_id")).toInt();
+        alreadyReviewed = remoteOrder.value(QLatin1String("review_submitted")).toBool();
+        paymentMethod = remoteOrder.value(QLatin1String("payment_method")).toString();
+        discount = remoteOrder.value(QLatin1String("discount")).toDouble();
+        couponCode = remoteOrder.value(QLatin1String("coupon_code")).toString();
     } else {
-        m_currentRestaurantId = -1;
-        return;
+        QSqlQuery orderQuery = m_dbHandler->getOrderDetails(orderId);
+        if (orderQuery.next()) {
+            status = orderQuery.value(QStringLiteral("status")).toString();
+            m_currentRestaurantId = orderQuery.value(QStringLiteral("restaurant_id")).toInt();
+            alreadyReviewed = orderQuery.value(QStringLiteral("review_submitted")).toInt() == 1;
+            paymentMethod = orderQuery.value(QStringLiteral("payment_method")).toString();
+            discount = orderQuery.value(QStringLiteral("discount")).toDouble();
+            couponCode = orderQuery.value(QStringLiteral("coupon_code")).toString();
+        } else {
+            m_currentRestaurantId = -1;
+            return;
+        }
     }
 
     QWidget *detailPage = m_contentStack->widget(3);
@@ -434,21 +627,34 @@ void ProfilePanel::loadOrderDetails(int orderId)
                               ? QStringLiteral("پرداخت: کیف پول")
                               : QStringLiteral("پرداخت: نقدی");
     if (discount > 0)
-        paymentText += QStringLiteral(" — تخفیف (%1): %2 تومان")
-                           .arg(couponCode)
-                           .arg(QString::number(discount, 'f', 0));
+        paymentText +=
+            QStringLiteral(" — تخفیف (%1): %2").arg(couponCode, UiFormat::price(discount));
     paymentLabel->setText(paymentText);
 
     // Single pass over the items (the old build had a nested duplicate
     // loop that appended every item twice).
     itemsList->clear();
-    QSqlQuery itemsQuery = m_dbHandler->getOrderItems(orderId);
-    while (itemsQuery.next()) {
-        const QString name = itemsQuery.value(QStringLiteral("food_name")).toString();
-        const int quantity = itemsQuery.value(QStringLiteral("quantity")).toInt();
-        const double price = itemsQuery.value(QStringLiteral("price_per_item")).toDouble();
-        itemsList->addItem(
-            QStringLiteral("%1 ×%2 — %3 تومان").arg(name).arg(quantity).arg(price * quantity));
+    if (!remoteOrder.isEmpty()) {
+        const QJsonArray remoteItems = remoteOrder.value(QLatin1String("items")).toArray();
+        for (const QJsonValue &value : remoteItems) {
+            const QJsonObject item = value.toObject();
+            const QString name = item.value(QLatin1String("food_name")).toString();
+            const int quantity = item.value(QLatin1String("quantity")).toInt();
+            const double price = item.value(QLatin1String("price_per_item")).toDouble();
+            itemsList->addItem(QStringLiteral("%1 × %2 — %3")
+                                   .arg(name, UiFormat::persianNumber(quantity),
+                                        UiFormat::price(price * quantity)));
+        }
+    } else {
+        QSqlQuery itemsQuery = m_dbHandler->getOrderItems(orderId);
+        while (itemsQuery.next()) {
+            const QString name = itemsQuery.value(QStringLiteral("food_name")).toString();
+            const int quantity = itemsQuery.value(QStringLiteral("quantity")).toInt();
+            const double price = itemsQuery.value(QStringLiteral("price_per_item")).toDouble();
+            itemsList->addItem(QStringLiteral("%1 × %2 — %3")
+                                   .arg(name, UiFormat::persianNumber(quantity),
+                                        UiFormat::price(price * quantity)));
+        }
     }
 
     const bool canConfirmDelivery = (status == OrderStatus::Shipped);
@@ -469,22 +675,18 @@ void ProfilePanel::loadOrderDetails(int orderId)
 
 void ProfilePanel::markOrderDelivered()
 {
-    if (m_currentOrderId <= 0)
+    if (m_currentOrderId <= 0 || m_pendingStatusOrderId > 0)
         return;
 
-    if (!m_dbHandler->updateOrderStatus(m_currentOrderId, QString(OrderStatus::Delivered))) {
-        QMessageBox::warning(
-            this, QStringLiteral("خطا"),
-            QStringLiteral("به‌روزرسانی وضعیت ناموفق بود."));
+    NetworkManager &net = NetworkManager::instance();
+    if (!net.isConnected() || !net.hasSession()) {
+        QMessageBox::warning(this, QStringLiteral("عدم اتصال"),
+                             QStringLiteral("برای تأیید تحویل باید به سرور متصل باشید."));
         return;
     }
 
-    // Mirror the transition to the server so the restaurant dashboard and
-    // any other session stay in sync.
-    NetworkManager::instance().sendJson(
-        QJsonObject{{QStringLiteral("command"), QStringLiteral("update_order_status")},
-                    {QStringLiteral("order_id"), m_currentOrderId},
-                    {QStringLiteral("new_status"), QString(OrderStatus::Delivered)}});
-
-    loadOrderDetails(m_currentOrderId); // refresh the page (shows the review box now)
+    m_pendingStatusOrderId = m_currentOrderId;
+    net.sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("update_order_status")},
+                             {QStringLiteral("order_id"), m_currentOrderId},
+                             {QStringLiteral("new_status"), QString(OrderStatus::Delivered)}});
 }

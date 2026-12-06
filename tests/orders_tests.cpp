@@ -69,6 +69,17 @@ private slots:
         QVERIFY(!OrderStatus::isValid(QStringLiteral("delivered ")));
         QVERIFY(!OrderStatus::isValid(QStringLiteral("Unknown")));
         QCOMPARE(OrderStatus::toPersian(QStringLiteral("mystery")), QStringLiteral("mystery"));
+
+        QVERIFY(OrderStatus::isAllowedTransition(
+            QStringLiteral("restaurant"), QStringLiteral("pending"), QStringLiteral("confirmed")));
+        QVERIFY(OrderStatus::isAllowedTransition(
+            QStringLiteral("restaurant"), QStringLiteral("confirmed"), QStringLiteral("shipped")));
+        QVERIFY(!OrderStatus::isAllowedTransition(
+            QStringLiteral("customer"), QStringLiteral("pending"), QStringLiteral("delivered")));
+        QVERIFY(OrderStatus::isAllowedTransition(
+            QStringLiteral("customer"), QStringLiteral("shipped"), QStringLiteral("delivered")));
+        QVERIFY(!OrderStatus::isAllowedTransition(
+            QStringLiteral("restaurant"), QStringLiteral("shipped"), QStringLiteral("delivered")));
     }
 
     //! The happy path: order + items are stored, names are snapshotted
@@ -115,6 +126,105 @@ private slots:
                      saved.value(QStringLiteral("quantity")).toInt();
         }
         QCOMPARE(total, 700'000.0);
+    }
+
+    //! Item names and prices supplied by the cart are not authoritative.
+    void orderItemsUseAuthoritativeMenuPrices()
+    {
+        auto &db = DataBaseHandler::instance();
+        const QVector<FoodItem> menu = db.getMenuForRestaurant(restaurantId());
+        QVERIFY(!menu.isEmpty());
+
+        QJsonObject orderData;
+        orderData[QLatin1String("restaurant_id")] = restaurantId();
+        orderData[QLatin1String("customer_id")] = customerId();
+        orderData[QLatin1String("total_price")] = 1.0; // deliberately forged
+        orderData[QLatin1String("status")] = QString(OrderStatus::Pending);
+        const int orderId = db.createNewOrder(orderData);
+        QVERIFY(orderId > 0);
+
+        CartItem forged;
+        forged.foodData = QJsonObject{
+            {"id", menu.first().id}, {"name", QStringLiteral("Free food")}, {"price", 0.01}};
+        forged.quantity = 2;
+        QMap<int, CartItem> items;
+        items.insert(menu.first().id, forged);
+        QVERIFY(db.addOrderItems(orderId, items));
+
+        QSqlQuery saved = db.getOrderItems(orderId);
+        QVERIFY(saved.next());
+        QCOMPARE(saved.value(QStringLiteral("food_name")).toString(), menu.first().name);
+        QCOMPARE(saved.value(QStringLiteral("price_per_item")).toDouble(), menu.first().price);
+
+        QSqlQuery details = db.getOrderDetails(orderId);
+        QVERIFY(details.next());
+        QCOMPARE(details.value(QStringLiteral("total_price")).toDouble(), menu.first().price * 2);
+    }
+
+    //! The network checkout ignores client prices, commits atomically and
+    //! returns the original order when the same request id is retried.
+    void atomicCheckoutIsAuthoritativeAndIdempotent()
+    {
+        auto &db = DataBaseHandler::instance();
+        const QVector<FoodItem> menu = db.getMenuForRestaurant(restaurantId());
+        QVERIFY(!menu.isEmpty());
+
+        CartItem forged;
+        forged.foodData = QJsonObject{
+            {"id", menu.first().id}, {"name", QStringLiteral("forged free dish")}, {"price", 0.01}};
+        forged.quantity = 2;
+        QMap<int, CartItem> items;
+        items.insert(menu.first().id, forged);
+
+        QJsonObject orderData;
+        orderData[QLatin1String("restaurant_id")] = restaurantId();
+        orderData[QLatin1String("payment_method")] = QStringLiteral("cash");
+
+        int firstId = -1;
+        double firstTotal = 0.0;
+        QString error;
+        QVERIFY2(db.placeOrderAtomically(orderData, items, customerId(),
+                                         QStringLiteral("test-request-atomic-1"), &firstId,
+                                         &firstTotal, &error),
+                 qPrintable(error));
+        QVERIFY(firstId > 0);
+        QCOMPARE(firstTotal, menu.first().price * 2);
+
+        QSqlQuery saved = db.getOrderItems(firstId);
+        QVERIFY(saved.next());
+        QCOMPARE(saved.value(QStringLiteral("food_name")).toString(), menu.first().name);
+        QCOMPARE(saved.value(QStringLiteral("price_per_item")).toDouble(), menu.first().price);
+        saved.finish();
+
+        int retryId = -1;
+        double retryTotal = 0.0;
+        QVERIFY2(db.placeOrderAtomically(orderData, items, customerId(),
+                                         QStringLiteral("test-request-atomic-1"), &retryId,
+                                         &retryTotal, &error),
+                 qPrintable(error));
+        QCOMPARE(retryId, firstId);
+        QCOMPARE(retryTotal, firstTotal);
+
+        QJsonObject walletOrder = orderData;
+        walletOrder[QLatin1String("payment_method")] = QStringLiteral("wallet");
+        const int beforeFailedPayment = [&db, this]() {
+            QSqlQuery q = db.getOrdersForCustomer(customerId());
+            int count = 0;
+            while (q.next())
+                ++count;
+            return count;
+        }();
+        int failedId = -1;
+        double failedTotal = 0.0;
+        QVERIFY(!db.placeOrderAtomically(walletOrder, items, customerId(),
+                                         QStringLiteral("test-request-wallet-fail"), &failedId,
+                                         &failedTotal, &error));
+        QCOMPARE(db.getWalletBalance(customerId()), 0.0);
+        QSqlQuery after = db.getOrdersForCustomer(customerId());
+        int afterCount = 0;
+        while (after.next())
+            ++afterCount;
+        QCOMPARE(afterCount, beforeFailedPayment);
     }
 
     //! Driving an order through the whole pipeline — every step must be a
@@ -168,6 +278,27 @@ private slots:
         while (restaurantOrders.next())
             found |= restaurantOrders.value(QStringLiteral("id")).toInt() == orderId;
         QVERIFY(found);
+    }
+
+    //! Reviews are accepted only after delivery and only once per order.
+    void reviewRequiresDeliveredOrder()
+    {
+        auto &db = DataBaseHandler::instance();
+        QJsonObject orderData;
+        orderData[QLatin1String("restaurant_id")] = restaurantId();
+        orderData[QLatin1String("customer_id")] = customerId();
+        orderData[QLatin1String("total_price")] = 250'000.0;
+        orderData[QLatin1String("status")] = QString(OrderStatus::Pending);
+        const int orderId = db.createNewOrder(orderData);
+        QVERIFY(orderId > 0);
+
+        QVERIFY(!db.submitReview(orderId, restaurantId(), customerId(), 5,
+                                 QStringLiteral("too early")));
+        QVERIFY(db.updateOrderStatus(orderId, QString(OrderStatus::Delivered)));
+        QVERIFY(db.submitReview(orderId, restaurantId(), customerId(), 5,
+                                QStringLiteral("delivered successfully")));
+        QVERIFY(!db.submitReview(orderId, restaurantId(), customerId(), 4,
+                                 QStringLiteral("duplicate")));
     }
 
     //! v2.4: every freshly opened database runs in WAL mode so readers
