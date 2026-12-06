@@ -70,6 +70,9 @@ signals:
     //! sessions are already revoked; the Server tells that user's open
     //! connections why (\p reason is the moderation command) and closes them.
     void accountDisabled(int userId, const QString &reason);
+    //! v2.18: \p userId changed its password from THIS connection; every
+    //! other connection of the account is told and closed (this one stays).
+    void otherSessionsRevoked(int userId, const QString &reason);
 
 private slots:
     void onReadyRead();

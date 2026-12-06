@@ -5,6 +5,7 @@
 #include "loginthrottle.h"
 #include "mealplan.h"
 #include "orderstatus.h"
+#include "passwordpolicy.h"
 #include "reservation.h"
 #include "server.h"
 #include "version.h"
@@ -990,6 +991,63 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
                                       request.value(QLatin1String("review_text")).toString());
         response[QLatin1String("success")] = ok;
         sendJson(response);
+    }
+
+    // --------------------------- password (v2.18) ------------------------
+    else if (command == QLatin1String("change_password")) {
+        // The published demo passwords could never be rotated: no command
+        // and no screen existed for it.  The current password is required
+        // (a hijacked session alone cannot take the account over), a wrong
+        // one counts toward the same lockout as a failed login, and every
+        // OTHER session of the account is signed out on success.
+        const QString current = request.value(QLatin1String("current_password")).toString();
+        const QString next = request.value(QLatin1String("new_password")).toString();
+        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        if (m_loginThrottle) {
+            const LoginThrottle::Verdict verdict =
+                m_loginThrottle->verdict(session.username, nowMs);
+            if (verdict.blocked) {
+                response[QLatin1String("success")] = false;
+                response[QLatin1String("error")] = QLatin1String("account_locked");
+                response[QLatin1String("retry_after_seconds")] =
+                    int((verdict.retryAfterMs + 999) / 1000);
+                sendJson(response);
+                return;
+            }
+        }
+        const PasswordPolicy::Issue issue = PasswordPolicy::check(session.username, next);
+        if (issue != PasswordPolicy::Issue::None) {
+            response[QLatin1String("success")] = false;
+            response[QLatin1String("error")] = QLatin1String("weak_password");
+            response[QLatin1String("reason")] = PasswordPolicy::code(issue);
+            response[QLatin1String("message")] = PasswordPolicy::message(issue);
+            sendJson(response);
+            return;
+        }
+        if (!m_dbHandler->changePassword(session.userId, current, next)) {
+            if (m_loginThrottle)
+                m_loginThrottle->recordResult(session.username, false, nowMs);
+            if (m_stats)
+                m_stats->authFailures.fetch_add(1, std::memory_order_relaxed);
+            AUDIT(QStringLiteral("password_change_failed"), session.username,
+                  QJsonObject({{QStringLiteral("ip"), peerAddress()}}));
+            response[QLatin1String("success")] = false;
+            response[QLatin1String("error")] = QLatin1String("wrong_password");
+            response[QLatin1String("message")] = QStringLiteral("رمز عبور فعلی درست نیست.");
+            sendJson(response);
+            return;
+        }
+        if (m_loginThrottle)
+            m_loginThrottle->recordResult(session.username, true, nowMs);
+        const QString token = request.value(QLatin1String("token")).toString();
+        const int revoked = m_sessions->revokeUser(session.userId, token);
+        AUDIT(QStringLiteral("password_changed"), session.username,
+              QJsonObject({{QStringLiteral("other_sessions_revoked"), revoked},
+                           {QStringLiteral("ip"), peerAddress()}}));
+        response[QLatin1String("success")] = true;
+        response[QLatin1String("other_sessions_revoked")] = revoked;
+        sendJson(response);
+        emit otherSessionsRevoked(session.userId, QStringLiteral("password_changed"));
     }
 
     // ---------------------- shared / profile commands --------------------

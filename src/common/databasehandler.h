@@ -63,6 +63,11 @@ public:
     bool approveRestaurant(int userId);
     bool disapproveRestaurant(int userId);
     bool loginUser(const QString &userName, const QString &password, QString &role, int &userId);
+    //! v2.18: replaces the password of an active account after verifying
+    //! \p currentPassword (PBKDF2, or a legacy SHA-256 row).  Policy checks
+    //! on \p newPassword are the caller's job (PasswordPolicy).  False when
+    //! the account is unknown/inactive or the current password is wrong.
+    bool changePassword(int userId, const QString &currentPassword, const QString &newPassword);
     //! v2.18: true while \p userId may still act - the account exists, is
     //! not blocked and (for restaurants) is approved; exactly the rule
     //! loginUser() applies at sign-in.  The server re-checks it on every

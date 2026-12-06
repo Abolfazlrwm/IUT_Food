@@ -359,6 +359,56 @@ private slots:
                      {QStringLiteral("plan"), QJsonArray()}});
         QCOMPARE(reply.value(QLatin1String("error")).toString(), QStringLiteral("forbidden"));
     }
+
+    //! v2.18: change_password - policy first, the current password always,
+    //! and every other device of the account is signed out on success.
+    void passwordChangeSignsOutOtherDevices()
+    {
+        auto &db = DataBaseHandler::instance();
+        QVERIFY(db.registerCustomer(QStringLiteral("pw_changer"), QStringLiteral("first-pass-123"),
+                                    QStringLiteral("PW"), QString()));
+        QTcpSocket phone, laptop;
+        QVERIFY(connectSocket(phone));
+        QVERIFY(connectSocket(laptop));
+        const QString phoneToken =
+            login(&phone, QStringLiteral("pw_changer"), QStringLiteral("first-pass-123"));
+        const QString laptopToken =
+            login(&laptop, QStringLiteral("pw_changer"), QStringLiteral("first-pass-123"));
+        QVERIFY(!phoneToken.isEmpty());
+        QVERIFY(!laptopToken.isEmpty());
+
+        const auto change = [&](const QString &current, const QString &next) {
+            return command(&phone, phoneToken, QStringLiteral("change_password"),
+                           {{QStringLiteral("current_password"), current},
+                            {QStringLiteral("new_password"), next}});
+        };
+        QJsonObject reply = change(QStringLiteral("first-pass-123"), QStringLiteral("short"));
+        QCOMPARE(reply.value(QLatin1String("error")).toString(), QStringLiteral("weak_password"));
+        QCOMPARE(reply.value(QLatin1String("reason")).toString(), QStringLiteral("too_short"));
+
+        reply = change(QStringLiteral("not-my-password"), QStringLiteral("second-pass-456"));
+        QCOMPARE(reply.value(QLatin1String("error")).toString(), QStringLiteral("wrong_password"));
+
+        reply = change(QStringLiteral("first-pass-123"), QStringLiteral("second-pass-456"));
+        QCOMPARE(reply.value(QLatin1String("success")).toBool(), true);
+        QCOMPARE(reply.value(QLatin1String("other_sessions_revoked")).toInt(), 1);
+
+        // The other device is told and disconnected; this one carries on.
+        QCOMPARE(waitForPush(&laptop, QStringLiteral("session_revoked"))
+                     .value(QLatin1String("reason"))
+                     .toString(),
+                 QStringLiteral("password_changed"));
+        QTRY_VERIFY_WITH_TIMEOUT(laptop.state() == QAbstractSocket::UnconnectedState, 3000);
+        QVERIFY(command(&phone, phoneToken, QStringLiteral("get_wallet_balance"))
+                    .contains(QLatin1String("balance")));
+
+        QTcpSocket fresh;
+        QVERIFY(connectSocket(fresh));
+        QVERIFY(login(&fresh, QStringLiteral("pw_changer"), QStringLiteral("first-pass-123"))
+                    .isEmpty());
+        QVERIFY(!login(&fresh, QStringLiteral("pw_changer"), QStringLiteral("second-pass-456"))
+                     .isEmpty());
+    }
 };
 
 QTEST_MAIN(AccountSecurityTests)

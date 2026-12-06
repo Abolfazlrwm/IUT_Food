@@ -2,6 +2,7 @@
 #include "ui_client.h"
 
 #include "databasehandler.h"
+#include "changepassworddialog.h"
 #include "checkoutdialog.h"
 #include "mealplan.h"
 #include "menudialog.h"
@@ -149,6 +150,14 @@ Client::Client(int userId, const QString &username, DataBaseHandler *dbHandler, 
     connect(refreshAction, &QAction::triggered, this, [this]() {
         reloadRestaurants();
         requestRestaurantsFromServer();
+    });
+    // v2.18: the account's password can finally be changed (server-side
+    // when connected, mirrored into the local cache).
+    settingsMenu->addSeparator();
+    QAction *passwordAction = settingsMenu->addAction(QStringLiteral("تغییر رمز عبور…"));
+    connect(passwordAction, &QAction::triggered, this, [this]() {
+        ChangePasswordDialog dialog(m_userId, m_username, this);
+        dialog.exec();
     });
 
     connect(ShoppingCart::getInstance(), &ShoppingCart::cartUpdated, this,

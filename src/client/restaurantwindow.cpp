@@ -1,4 +1,5 @@
 #include "restaurantwindow.h"
+#include "changepassworddialog.h"
 #include "mealplandialog.h"
 #include "networkmanager.h"
 #include "notificationsound.h"
@@ -82,6 +83,14 @@ RestaurantWindow::RestaurantWindow(Restaurant *restaurant, QWidget *parent)
     soundAction->setChecked(NotificationSound::enabled());
     connect(soundAction, &QAction::toggled, this,
             [](bool on) { NotificationSound::setEnabled(on); });
+    // v2.18: kitchens can rotate their password (the demo kitchens all
+    // ship with the same published one).
+    settingsMenu->addSeparator();
+    QAction *passwordAction = settingsMenu->addAction(QStringLiteral("تغییر رمز عبور…"));
+    connect(passwordAction, &QAction::triggered, this, [this]() {
+        ChangePasswordDialog dialog(m_restaurant->getId(), m_restaurant->getUsername(), this);
+        dialog.exec();
+    });
     refreshOrdersFromServer();
 }
 

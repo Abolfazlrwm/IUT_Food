@@ -85,6 +85,7 @@ add_library(iutfood_core STATIC
     src/common/logger.h
     src/common/order.h
     src/common/orderstatus.h
+    src/common/passwordpolicy.h
     src/common/user.h
 )
 target_include_directories(iutfood_core PUBLIC src/common)
@@ -105,6 +106,7 @@ set(IUT_CLIENT_LIB_SOURCES
     src/client/restaurantcard.cpp src/client/restaurantcard.h
     src/client/restaurantwindow.cpp src/client/restaurantwindow.h
     src/client/adminpanel.cpp    src/client/adminpanel.h
+    src/client/changepassworddialog.cpp src/client/changepassworddialog.h
     src/client/networkmanager.cpp src/client/networkmanager.h
     src/client/shoppingcart.cpp  src/client/shoppingcart.h
     src/client/shoppingcartpopup.cpp src/client/shoppingcartpopup.h

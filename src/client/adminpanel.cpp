@@ -1,6 +1,7 @@
 #include "uiicons.h"
 #include "adminpanel.h"
 
+#include "changepassworddialog.h"
 #include "csvwriter.h"
 #include "networkmanager.h"
 #include "orderstatus.h"
@@ -79,9 +80,25 @@ AdminPanel::AdminPanel(QWidget *parent) : QMainWindow(parent)
         themeAction->setText(ThemeManager::isDark() ? QStringLiteral("تم روشن")
                                                     : QStringLiteral("تم تاریک"));
     });
+
+    // v2.18: the admin password can be rotated from the console itself -
+    // the server warns at startup while the demo admin123 is still valid.
+    QAction *passwordAction = menuBar()->addAction(QStringLiteral("تغییر رمز عبور"));
+    connect(passwordAction, &QAction::triggered, this, [this]() {
+        if (m_accountId <= 0)
+            return;
+        ChangePasswordDialog dialog(m_accountId, m_accountUsername, this);
+        dialog.exec();
+    });
 }
 
 AdminPanel::~AdminPanel() = default;
+
+void AdminPanel::setAccount(int userId, const QString &username)
+{
+    m_accountId = userId;
+    m_accountUsername = username;
+}
 
 void AdminPanel::setupUI()
 {

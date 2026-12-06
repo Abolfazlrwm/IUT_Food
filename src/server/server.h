@@ -73,11 +73,17 @@ private slots:
     //! v2.18: closes every connection logged in as \p userId after
     //! telling it that its session was revoked (and why).
     void onAccountDisabled(int userId, const QString &reason);
+    //! v2.18: the same for every connection of \p userId except the one
+    //! that asked (a password change keeps the device that made it).
+    void onOtherSessionsRevoked(int userId, const QString &reason);
 
 private:
     //! Wraps an accepted socket (plain or already encrypted) into a
     //! ConnectionHandler and registers it for broadcasts.
     void spawnHandler(QTcpSocket *socket);
+    //! Shared by the two slots above: session_revoked + close for every
+    //! connection of \p userId, skipping \p except (may be null).
+    void closeSessionsOf(int userId, const QString &reason, ConnectionHandler *except);
     //! v2.13: delivers a notification only to the connections that
     //! logged in as one of \p userIds (the origin - which already knows
     //! - is skipped, but a second window of the same user still gets it).

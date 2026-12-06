@@ -230,6 +230,44 @@ private slots:
                                 .arg(known / 1000)));
         QVERIFY(db.unblockUser(henry));
     }
+
+    //! v2.18: a password can be changed - only with the current one, only
+    //! for an active account, and legacy SHA-256 rows qualify too.
+    void passwordChangeNeedsTheCurrentPassword()
+    {
+        auto &db = DataBaseHandler::instance();
+        QVERIFY(db.registerUser(QStringLiteral("ivy"), QStringLiteral("old-password-1"),
+                                QStringLiteral("customer")));
+        const int ivy = db.getUserId(QStringLiteral("ivy"));
+        QString role;
+        int id = -1;
+
+        QVERIFY(!db.changePassword(ivy, QStringLiteral("not-it"), QStringLiteral("new-pass-22")));
+        QVERIFY(db.loginUser(QStringLiteral("ivy"), QStringLiteral("old-password-1"), role, id));
+
+        QVERIFY(db.changePassword(ivy, QStringLiteral("old-password-1"),
+                                  QStringLiteral("new-pass-22")));
+        QVERIFY(db.loginUser(QStringLiteral("ivy"), QStringLiteral("new-pass-22"), role, id));
+        QVERIFY(!db.loginUser(QStringLiteral("ivy"), QStringLiteral("old-password-1"), role, id));
+
+        // A pre-v2.1 row (bare SHA-256) can be changed with its password too.
+        QSqlQuery q(QSqlDatabase::database());
+        q.prepare(QStringLiteral("UPDATE users SET password = :p WHERE id = :id"));
+        q.bindValue(QStringLiteral(":p"),
+                    PasswordHasher::legacySha256(QStringLiteral("legacy-pw")));
+        q.bindValue(QStringLiteral(":id"), ivy);
+        QVERIFY(q.exec());
+        QVERIFY(
+            db.changePassword(ivy, QStringLiteral("legacy-pw"), QStringLiteral("fresh-pass-33")));
+        QVERIFY(db.loginUser(QStringLiteral("ivy"), QStringLiteral("fresh-pass-33"), role, id));
+
+        // A blocked (or unknown) account cannot change anything.
+        QVERIFY(db.blockUser(ivy));
+        QVERIFY(!db.changePassword(ivy, QStringLiteral("fresh-pass-33"),
+                                   QStringLiteral("blocked-pass-44")));
+        QVERIFY(db.unblockUser(ivy));
+        QVERIFY(!db.changePassword(424242, QStringLiteral("x"), QStringLiteral("whatever-55")));
+    }
 };
 
 QTEST_MAIN(UsersTests)

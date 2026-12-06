@@ -462,6 +462,36 @@ bool DataBaseHandler::isAccountActive(int userId)
     return active;
 }
 
+bool DataBaseHandler::changePassword(int userId, const QString &currentPassword,
+                                     const QString &newPassword)
+{
+    if (userId <= 0 || newPassword.isEmpty())
+        return false;
+    QSqlQuery lookup(m_db);
+    lookup.prepare(QStringLiteral(
+        "SELECT password FROM users WHERE id = :id AND is_active = 1 AND is_approved = 1"));
+    lookup.bindValue(QStringLiteral(":id"), userId);
+    if (!lookup.exec() || !lookup.next()) {
+        PasswordHasher::verify(currentPassword, timingEqualizerHash()); // same cost either way
+        return false;
+    }
+    const QString stored = lookup.value(0).toString();
+    lookup.finish();
+    if (!PasswordHasher::verify(currentPassword, stored) &&
+        !PasswordHasher::verifyLegacySha256(currentPassword, stored))
+        return false;
+
+    QSqlQuery update(m_db);
+    update.prepare(QStringLiteral("UPDATE users SET password = :p WHERE id = :id"));
+    update.bindValue(QStringLiteral(":p"), PasswordHasher::hash(newPassword));
+    update.bindValue(QStringLiteral(":id"), userId);
+    if (!update.exec() || update.numRowsAffected() != 1) {
+        qWarning() << "changePassword failed:" << update.lastError().text();
+        return false;
+    }
+    return true;
+}
+
 QString DataBaseHandler::getUserRole(const QString &username)
 {
     QSqlQuery q(m_db);

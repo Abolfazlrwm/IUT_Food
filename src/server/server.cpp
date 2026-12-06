@@ -110,6 +110,8 @@ void Server::spawnHandler(QTcpSocket *socket)
             &Server::onOrderNotification);
     connect(handler, &ConnectionHandler::orderStatusChanged, this, &Server::onStatusBroadcast);
     connect(handler, &ConnectionHandler::accountDisabled, this, &Server::onAccountDisabled);
+    connect(handler, &ConnectionHandler::otherSessionsRevoked, this,
+            &Server::onOtherSessionsRevoked);
 
     m_clients.append(handler);
     LOG_INFO("server", QString("client connected (%1) | total clients: %2")
@@ -180,6 +182,16 @@ void Server::deliverToUsers(const QList<int> &userIds, const QJsonObject &messag
 
 void Server::onAccountDisabled(int userId, const QString &reason)
 {
+    closeSessionsOf(userId, reason, nullptr);
+}
+
+void Server::onOtherSessionsRevoked(int userId, const QString &reason)
+{
+    closeSessionsOf(userId, reason, qobject_cast<ConnectionHandler *>(sender()));
+}
+
+void Server::closeSessionsOf(int userId, const QString &reason, ConnectionHandler *except)
+{
     QJsonObject notice;
     notice[QLatin1String("type")] = QLatin1String("session_revoked");
     notice[QLatin1String("reason")] = reason;
@@ -188,13 +200,13 @@ void Server::onAccountDisabled(int userId, const QString &reason)
     const QList<ConnectionHandler *> clients = m_clients;
     int closed = 0;
     for (ConnectionHandler *client : clients) {
-        if (client->loggedUserId() == userId) {
+        if (client != except && client->loggedUserId() == userId) {
             client->endSession(notice);
             ++closed;
         }
     }
     if (closed > 0)
-        LOG_INFO("server", QString("closed %1 connection(s) of disabled account %2 (%3)")
+        LOG_INFO("server", QString("closed %1 connection(s) of account %2 (%3)")
                                .arg(closed)
                                .arg(userId)
                                .arg(reason));

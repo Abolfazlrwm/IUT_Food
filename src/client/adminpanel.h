@@ -26,6 +26,10 @@ public:
     explicit AdminPanel(QWidget *parent = nullptr);
     ~AdminPanel() override;
 
+    //! v2.18: the signed-in admin (set by the launcher right after the
+    //! login dialog); the console's "change password" entry acts on it.
+    void setAccount(int userId, const QString &username);
+
 private slots:
     void loadUsers();
     void loadOrders();
@@ -141,6 +145,8 @@ private:
 
     QLabel *m_connectionLabel = nullptr;
     NetworkManager *m_network = nullptr;
+    int m_accountId = -1;
+    QString m_accountUsername;
 };
 
 #endif // ADMINPANEL_H

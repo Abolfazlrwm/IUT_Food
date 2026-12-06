@@ -605,6 +605,15 @@ def main():
     r = admin.request({"command": "block_user", "user_id": 987654})
     check("moderating an unknown account fails", r.get("success") is False, str(r)[:90])
 
+    # ---- v2.18: change_password (refusals only - the demo data stays) ------
+    r = customer.request({"command": "change_password", "current_password": "123456",
+                          "new_password": "short"})
+    check("a weak new password is refused",
+          r.get("error") == "weak_password" and r.get("reason") == "too_short", str(r)[:100])
+    r = customer.request({"command": "change_password", "current_password": "not-it",
+                          "new_password": "saffron-rice-42"})
+    check("a wrong current password is refused", r.get("error") == "wrong_password", str(r)[:100])
+
     # ---- notify_order_placed (v2.13: validated, targeted) --------------------
     # The push is only for the kitchen that owns the order, and every
     # field is read back from the database row - the caller's numbers
