@@ -474,6 +474,14 @@ int DataBaseHandler::getUserId(const QString &username)
     return (q.exec() && q.next()) ? q.value(0).toInt() : -1;
 }
 
+int DataBaseHandler::countUsersWithRole(const QString &role)
+{
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT COUNT(*) FROM users WHERE role = :r"));
+    q.bindValue(QStringLiteral(":r"), role);
+    return (q.exec() && q.next()) ? q.value(0).toInt() : -1;
+}
+
 // ===========================================================================
 // Restaurants
 // ===========================================================================

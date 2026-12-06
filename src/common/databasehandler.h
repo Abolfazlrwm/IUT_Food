@@ -75,6 +75,9 @@ public:
     QSqlQuery getUserDetails(int userId);
     bool updateUserDetails(int userId, const QString &newUsername, const QString &newAddress);
     int getUserId(const QString &username);
+    //! v2.18: number of accounts with \p role (the server's first-admin
+    //! bootstrap only runs while no admin exists at all).
+    int countUsersWithRole(const QString &role);
 
     // ----- restaurants ---------------------------------------------------
     QSqlQuery getAllRestaurants(const QString &typeFilter = QString(),

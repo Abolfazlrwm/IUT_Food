@@ -345,6 +345,18 @@ if (Qt${QT_VERSION_MAJOR}Test_FOUND AND NOT ANDROID)
     target_link_libraries(accountsecurity_tests PRIVATE iutfood_server
         Qt${QT_VERSION_MAJOR}::Network)
 
+    # v2.18: the server's command-line contract (port validation,
+    # --no-demo-data, the first-admin bootstrap, the demo-credential
+    # warning) lives in src/server/main.cpp, outside every library above,
+    # so it is exercised against the real binary by a Python driver.
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if (Python3_Interpreter_FOUND)
+        add_test(NAME server_cli_tests
+                 COMMAND Python3::Interpreter
+                         ${CMAKE_CURRENT_SOURCE_DIR}/scripts/server_cli_test.py
+                         --server $<TARGET_FILE:iut-food-server>)
+    endif()
+
     # The v2.16 voice-search suite exercises the client library's engine
     # (WAV decode, normalization, snapping, no-model failure path) via
     # the lean iutfood_voice library - Core/Network/Test only, no
