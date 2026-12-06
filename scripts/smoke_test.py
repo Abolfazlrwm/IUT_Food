@@ -547,6 +547,64 @@ def main():
     check("inactive coupon rejected", r.get("ok") is False)
     admin.request({"command": "toggle_coupon", "coupon_id": smoke10["id"], "active": True})
 
+    # ---- v2.18: a cancellation settles the order's money -----------------
+    # The wallet order above is still pending: cancelling it refunds exactly
+    # what was debited (same transaction), gives the coupon use back, and a
+    # cancelled order is terminal - even for an admin.
+    before_cancel = customer.request({"command": "get_wallet_balance"}).get("balance", 0)
+    r = customer.request({"command": "update_order_status", "order_id": first_coupon_order_id,
+                          "new_status": "cancelled"})
+    check("customer cancels a pending wallet order and is refunded",
+          r.get("success") is True and abs(r.get("refunded", 0) - 162000) < 0.01, str(r)[:120])
+    r = customer.request({"command": "get_wallet_balance"})
+    check("cancellation credits the wallet back",
+          abs(r.get("balance", 0) - (before_cancel + 162000)) < 0.01,
+          f"{before_cancel} -> {r.get('balance')}")
+    r = customer.request({"command": "get_wallet_transactions"})
+    refunds = [t for t in r.get("data", []) if t.get("kind") == "refund"
+               and t.get("order_id") == first_coupon_order_id]
+    check("refund is recorded on the wallet ledger", len(refunds) == 1, str(refunds)[:120])
+    r = customer.request({"command": "update_order_status", "order_id": first_coupon_order_id,
+                          "new_status": "cancelled"})
+    check("repeating the cancellation never refunds twice",
+          r.get("success") is True and "refunded" not in r, str(r)[:100])
+    r = admin.request({"command": "update_order_status", "order_id": first_coupon_order_id,
+                       "new_status": "pending"})
+    check("a cancelled order is terminal, even for an admin",
+          r.get("success") is False and r.get("error") == "invalid_status_transition",
+          str(r)[:100])
+    r = admin.request({"command": "get_coupons"})
+    smoke10_after = next((c for c in r.get("data", []) if c["code"] == "SMOKE10"), None)
+    check("cancellation releases the coupon use",
+          smoke10_after is not None
+          and smoke10_after["used_count"] == smoke10["used_count"] - 1, str(smoke10_after)[:100])
+
+    # ---- v2.18: moderation ends live sessions ---------------------------------
+    users = admin.request({"command": "get_users"}).get("data", [])
+    burger_user = next((u for u in users if u["username"] == "burger_bam"), None)
+    admin_user = next((u for u in users if u["username"] == "admin"), None)
+    kitchen = Client("burger")
+    r = kitchen.request({"command": "login", "username": "burger_bam", "password": "123456"})
+    burger_token = r.get("session_token")
+    r = admin.request({"command": "block_user", "user_id": burger_user["id"]})
+    check("admin blocks a restaurant account", r.get("success") is True, str(r)[:90])
+    notices = [m for m in kitchen.drain(1.0) if m.get("type") == "session_revoked"]
+    check("the blocked account's live connection is told and closed",
+          len(notices) == 1 and notices[0].get("reason") == "block_user", str(notices)[:120])
+    kitchen.close()
+    replay = Client("replay")
+    r = replay.request({"command": "get_orders_for_restaurant", "token": burger_token})
+    check("the blocked account's old token is dead",
+          r.get("success") is False and r.get("error") == "unauthorized", str(r)[:90])
+    replay.close()
+    r = admin.request({"command": "unblock_user", "user_id": burger_user["id"]})
+    check("unblock restores the account", r.get("success") is True, str(r)[:90])
+    r = admin.request({"command": "block_user", "user_id": admin_user["id"]})
+    check("an admin cannot block their own account",
+          r.get("success") is False and r.get("error") == "forbidden", str(r)[:90])
+    r = admin.request({"command": "block_user", "user_id": 987654})
+    check("moderating an unknown account fails", r.get("success") is False, str(r)[:90])
+
     # ---- notify_order_placed (v2.13: validated, targeted) --------------------
     # The push is only for the kitchen that owns the order, and every
     # field is read back from the database row - the caller's numbers
@@ -618,9 +676,19 @@ def main():
     admin.request({"command": "block_user", "user_id": me["id"]})
     r = admin.request({"command": "get_users"})
     check("block_user", next(u for u in r["data"] if u["id"] == me["id"])["is_active"] is False)
+    # v2.18: the block also ended that customer's live session (before,
+    # a blocked user kept working through the token it already held), so
+    # the customer connection is gone and must sign in again below.
+    revoked = [m for m in customer.drain(1.0) if m.get("type") == "session_revoked"]
+    check("blocking ends the blocked customer's live session",
+          len(revoked) == 1 and revoked[0].get("reason") == "block_user", str(revoked)[:100])
+    customer.close()
     admin.request({"command": "unblock_user", "user_id": me["id"]})
     r = admin.request({"command": "get_users"})
     check("unblock_user", next(u for u in r["data"] if u["id"] == me["id"])["is_active"] is True)
+    customer = Client("customer")
+    r = customer.request({"command": "login", "username": "demo_customer", "password": "123456"})
+    check("the unblocked customer signs in again", r.get("success") is True, str(r)[:80])
 
     admin.request({"command": "delete_user", "user_id": 999999})  # harmless
     check("delete_user responds", True)
