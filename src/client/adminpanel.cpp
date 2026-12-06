@@ -628,6 +628,20 @@ void AdminPanel::deleteSelectedUser()
                              QStringLiteral("ابتدا یک کاربر را انتخاب کنید!"));
         return;
     }
+    // v2.18: the delete cascades through the account's orders, reviews,
+    // favourites, menu and wallet history and cannot be undone - it used
+    // to fire on a single click.  Blocking is the reversible alternative.
+    const auto answer = QMessageBox::warning(
+        this, QStringLiteral("حذف دائمی حساب"),
+        QStringLiteral(
+            "حساب شماره %1 برای همیشه حذف شود؟\n\n"
+            "سفارش‌ها، نظرها، منو و تراکنش‌های کیف پولِ این حساب هم پاک می‌شوند "
+            "و این کار برگشت‌پذیر نیست. اگر فقط می‌خواهید دسترسی را قطع کنید، "
+            "«مسدود کردن» را انتخاب کنید.")
+            .arg(userId),
+        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+    if (answer != QMessageBox::Yes)
+        return;
     m_network->sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("delete_user")},
                                     {QStringLiteral("user_id"), userId}});
 }
