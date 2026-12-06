@@ -143,12 +143,13 @@ void MainWindow::showAdminLoginDialog()
     auto *dialog = new LoginDialog(LoginDialog::Mode::Admin, this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
 
-    connect(dialog, &QDialog::accepted, this, [this]() {
+    connect(dialog, &QDialog::accepted, this, [this, dialog]() {
         if (!m_adminWindow) {
             m_adminWindow = new AdminPanel(this);
             connect(m_adminWindow, &QObject::destroyed, this,
                     [this]() { m_adminWindow = nullptr; });
         }
+        m_adminWindow->setAccount(dialog->userId(), dialog->username());
         m_adminWindow->show();
         m_adminWindow->raise();
         m_adminWindow->activateWindow();

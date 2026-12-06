@@ -3,6 +3,8 @@
 #include "databasehandler.h"
 #include "networkmanager.h"
 #include "orderstatus.h"
+#include "toast.h"
+#include "uiicons.h"
 
 #include <QDebug>
 #include <QFormLayout>
@@ -114,12 +116,7 @@ void ProfilePanel::refreshWallet()
             const double amount = tx.value(QStringLiteral("amount")).toDouble();
             const QString kind = tx.value(QStringLiteral("kind")).toString();
             const int orderId = tx.value(QStringLiteral("order_id")).toInt();
-            QString text;
-            if (kind == QLatin1String("topup"))
-                text = QStringLiteral("شارژ کیف پول — %1").arg(UiFormat::price(amount));
-            else
-                text = QStringLiteral("پرداخت سفارش #%1 — %2")
-                           .arg(UiFormat::persianNumber(orderId), UiFormat::price(amount));
+            QString text = UiFormat::walletEntry(kind, amount, orderId);
             text += QStringLiteral("  (%1)").arg(tx.value(QStringLiteral("created_at")).toString());
             m_walletTxList->addItem(text);
         }
@@ -180,11 +177,7 @@ void ProfilePanel::onServerJsonReceived(const QJsonObject &response)
             const double amount = tx.value(QLatin1String("amount")).toDouble();
             const int orderId = tx.value(QLatin1String("order_id")).toInt();
             const QString kind = tx.value(QLatin1String("kind")).toString();
-            QString text =
-                (kind == QLatin1String("topup"))
-                    ? QStringLiteral("شارژ کیف پول — %1").arg(UiFormat::price(amount))
-                    : QStringLiteral("پرداخت سفارش #%1 — %2")
-                          .arg(UiFormat::persianNumber(orderId), UiFormat::price(amount));
+            QString text = UiFormat::walletEntry(kind, amount, orderId);
             text += QStringLiteral(" (%1)").arg(tx.value(QLatin1String("created_at")).toString());
             m_walletTxList->addItem(text);
         }
@@ -193,14 +186,27 @@ void ProfilePanel::onServerJsonReceived(const QJsonObject &response)
 
     if (command == QLatin1String("update_order_status") && m_pendingStatusOrderId > 0) {
         const int orderId = m_pendingStatusOrderId;
+        const QString requested = m_pendingStatusValue;
         m_pendingStatusOrderId = -1;
+        m_pendingStatusValue.clear();
         if (response.value(QLatin1String("success")).toBool()) {
             if (m_remoteOrders.contains(orderId)) {
                 QJsonObject order = m_remoteOrders.value(orderId);
-                order[QLatin1String("status")] = QString(OrderStatus::Delivered);
+                order[QLatin1String("status")] = requested;
                 m_remoteOrders.insert(orderId, order);
             }
             loadOrderDetails(orderId);
+            if (requested == OrderStatus::Cancelled) {
+                const double refunded = response.value(QLatin1String("refunded")).toDouble();
+                Toast::show(this,
+                            refunded > 0.0
+                                ? QStringLiteral("سفارش لغو شد — %1 به کیف پول شما برگشت")
+                                      .arg(UiFormat::price(refunded))
+                                : QStringLiteral("سفارش لغو شد."),
+                            Toast::Kind::Success, 5000);
+                refreshHistory();
+                refreshWallet();
+            }
         } else {
             QMessageBox::warning(this, QStringLiteral("خطا"),
                                  response.value(QLatin1String("message")).toString().isEmpty()
@@ -432,24 +438,29 @@ QWidget *ProfilePanel::createSettingsPage()
     // and never connected the button - nothing was ever saved.
     QSqlQuery details = m_dbHandler->getUserDetails(m_userId);
     if (details.next()) {
-        m_nameEdit->setText(details.value(QStringLiteral("username")).toString());
+        // v2.18: the field is the display name; the login name is not
+        // editable here (it used to be renamed by mistake on save).
+        const QString displayName = details.value(QStringLiteral("name")).toString();
+        m_nameEdit->setText(displayName.isEmpty()
+                                ? details.value(QStringLiteral("username")).toString()
+                                : displayName);
         m_addressEdit->setText(details.value(QStringLiteral("address")).toString());
     }
+    m_nameEdit->setMaxLength(60);
+    m_addressEdit->setMaxLength(300);
 
     connect(saveButton, &QPushButton::clicked, this, [this]() {
         const QString newName = m_nameEdit->text().trimmed();
         if (newName.isEmpty() ||
-            !m_dbHandler->updateUserDetails(m_userId, newName, m_addressEdit->text().trimmed())) {
+            !m_dbHandler->updateDisplayProfile(m_userId, newName, m_addressEdit->text())) {
             QMessageBox::warning(
                 this, QStringLiteral("خطا"),
-                QStringLiteral("ذخیره اطلاعات ناموفق بود (نام ممکن است تکراری باشد)."));
+                QStringLiteral("ذخیره اطلاعات ناموفق بود؛ نام نمایشی نباید خالی باشد."));
             return;
         }
-        m_username = newName;
         QMessageBox::information(
             this, QStringLiteral("ذخیره شد"),
             QStringLiteral("اطلاعات پروفایل به‌روزرسانی شد."));
-        refreshHistory();
     });
 
     return page;
@@ -486,6 +497,15 @@ QWidget *ProfilePanel::createOrderDetailPage()
     deliveredButton->setObjectName(QStringLiteral("deliveredButton"));
     deliveredButton->setVisible(false);
     connect(deliveredButton, &QPushButton::clicked, this, &ProfilePanel::markOrderDelivered);
+
+    // v2.18: the server always allowed a customer to cancel a pending
+    // order, but no screen offered it.  Only shown while the kitchen has
+    // not accepted the order yet - the same rule the server enforces.
+    auto *cancelOrderButton = new QPushButton(QStringLiteral("لغو سفارش"), page);
+    cancelOrderButton->setObjectName(QStringLiteral("cancelOrderButton"));
+    UiIcons::setStyleClass(cancelOrderButton, QStringLiteral("danger"));
+    cancelOrderButton->setVisible(false);
+    connect(cancelOrderButton, &QPushButton::clicked, this, &ProfilePanel::cancelCurrentOrder);
 
     auto *chatHistory = new QTextEdit(page);
     chatHistory->setReadOnly(true);
@@ -556,6 +576,7 @@ QWidget *ProfilePanel::createOrderDetailPage()
     mainLayout->addWidget(new QLabel(QStringLiteral("اقلام سفارش:"), page));
     mainLayout->addWidget(itemsList);
     mainLayout->addWidget(deliveredButton);
+    mainLayout->addWidget(cancelOrderButton);
     mainLayout->addWidget(new QLabel(QStringLiteral("گفت‌وگو با رستوران:"), page));
     mainLayout->addWidget(chatHistory, 1);
     mainLayout->addWidget(messageInput);
@@ -619,6 +640,8 @@ void ProfilePanel::loadOrderDetails(int orderId)
     auto *paymentLabel = detailPage->findChild<QLabel *>(QStringLiteral("paymentLabel"));
     auto *itemsList = detailPage->findChild<QListWidget *>(QStringLiteral("itemsList"));
     auto *deliveredButton = detailPage->findChild<QPushButton *>(QStringLiteral("deliveredButton"));
+    auto *cancelOrderButton =
+        detailPage->findChild<QPushButton *>(QStringLiteral("cancelOrderButton"));
 
     idLabel->setText(QStringLiteral("سفارش شماره: %1").arg(orderId));
     statusLabel->setText(QStringLiteral("وضعیت: %1").arg(OrderStatus::toPersian(status)));
@@ -659,6 +682,8 @@ void ProfilePanel::loadOrderDetails(int orderId)
 
     const bool canConfirmDelivery = (status == OrderStatus::Shipped);
     deliveredButton->setVisible(canConfirmDelivery);
+    if (cancelOrderButton)
+        cancelOrderButton->setVisible(status == OrderStatus::Pending);
 
     auto *ratingBox = detailPage->findChild<QGroupBox *>(QStringLiteral("ratingBox"));
     if (ratingBox) {
@@ -675,18 +700,39 @@ void ProfilePanel::loadOrderDetails(int orderId)
 
 void ProfilePanel::markOrderDelivered()
 {
+    requestStatusChange(QString(OrderStatus::Delivered));
+}
+
+void ProfilePanel::cancelCurrentOrder()
+{
+    if (m_currentOrderId <= 0 || m_pendingStatusOrderId > 0)
+        return;
+    const auto answer = QMessageBox::question(
+        this, QStringLiteral("لغو سفارش"),
+        QStringLiteral(
+            "سفارش #%1 لغو شود؟\nاگر هزینه را از کیف پول پرداخت کرده‌اید، "
+            "مبلغ بلافاصله به کیف پول شما برمی‌گردد.")
+            .arg(UiFormat::persianNumber(m_currentOrderId)),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (answer == QMessageBox::Yes)
+        requestStatusChange(QString(OrderStatus::Cancelled));
+}
+
+void ProfilePanel::requestStatusChange(const QString &newStatus)
+{
     if (m_currentOrderId <= 0 || m_pendingStatusOrderId > 0)
         return;
 
     NetworkManager &net = NetworkManager::instance();
     if (!net.isConnected() || !net.hasSession()) {
         QMessageBox::warning(this, QStringLiteral("عدم اتصال"),
-                             QStringLiteral("برای تأیید تحویل باید به سرور متصل باشید."));
+                             QStringLiteral("برای تغییر وضعیت سفارش باید به سرور متصل باشید."));
         return;
     }
 
     m_pendingStatusOrderId = m_currentOrderId;
+    m_pendingStatusValue = newStatus;
     net.sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("update_order_status")},
                              {QStringLiteral("order_id"), m_currentOrderId},
-                             {QStringLiteral("new_status"), QString(OrderStatus::Delivered)}});
+                             {QStringLiteral("new_status"), newStatus}});
 }

@@ -93,6 +93,36 @@ public:
     //! Logout: the token becomes unusable immediately.
     bool revoke(const QString &token) { return bool(m_sessions.remove(token)); }
 
+    //! v2.18: drops every session of \p userId except \p keepToken (pass
+    //! an empty string to drop them all).  Used when an account is
+    //! blocked, deleted or changes its password: a token minted before
+    //! that moment must not keep working for the rest of its sliding
+    //! lifetime.  Returns the number of sessions removed.
+    int revokeUser(int userId, const QString &keepToken = QString())
+    {
+        int removed = 0;
+        for (auto it = m_sessions.begin(); it != m_sessions.end();) {
+            if (it->userId == userId && it.key() != keepToken) {
+                it = m_sessions.erase(it);
+                ++removed;
+            } else {
+                ++it;
+            }
+        }
+        return removed;
+    }
+
+    //! v2.18: keeps the identity carried by live sessions in step with a
+    //! profile rename, so audit lines and server-stamped chat senders
+    //! never quote a username the account no longer has.
+    void renameUser(int userId, const QString &newUsername)
+    {
+        for (auto it = m_sessions.begin(); it != m_sessions.end(); ++it) {
+            if (it->userId == userId)
+                it->username = newUsername;
+        }
+    }
+
     //! Drops every session idle for more than the lifetime.  Called
     //! periodically by the server; returns the number of removals.
     int sweep(qint64 nowMs)

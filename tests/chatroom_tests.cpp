@@ -178,6 +178,27 @@ private slots:
         QCOMPARE(reply.value(QLatin1String("error")).toString(), QStringLiteral("order_not_found"));
     }
 
+    //! v2.18: a blank line or a wall of text is refused before anything is
+    //! relayed; the limit itself (1000 characters) still goes through.
+    void blankAndOversizedMessagesAreRefused()
+    {
+        QTcpSocket customer;
+        customer.connectToHost(QHostAddress::LocalHost, m_port);
+        QVERIFY(customer.waitForConnected(3000));
+        QString token;
+        QVERIFY(login(&customer, QStringLiteral("demo_customer"), QStringLiteral("123456"), token));
+
+        for (const QString &text : {QStringLiteral("   "), QString(1001, QLatin1Char('x'))}) {
+            const QJsonObject reply = sendChat(&customer, token, m_orderId, text);
+            QCOMPARE(reply.value(QLatin1String("success")).toBool(), false);
+            QCOMPARE(reply.value(QLatin1String("error")).toString(),
+                     QStringLiteral("invalid_message"));
+        }
+        const QJsonObject atLimit =
+            sendChat(&customer, token, m_orderId, QString(1000, QLatin1Char('y')));
+        QCOMPARE(atLimit.value(QLatin1String("success")).toBool(), true);
+    }
+
     //! The kitchen next door is not a party of the kebab order and must
     //! neither speak into the room nor hear what the parties say.
     void outsiderCannotSpeakOrListen()

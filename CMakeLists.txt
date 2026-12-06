@@ -85,6 +85,7 @@ add_library(iutfood_core STATIC
     src/common/logger.h
     src/common/order.h
     src/common/orderstatus.h
+    src/common/passwordpolicy.h
     src/common/user.h
 )
 target_include_directories(iutfood_core PUBLIC src/common)
@@ -105,6 +106,7 @@ set(IUT_CLIENT_LIB_SOURCES
     src/client/restaurantcard.cpp src/client/restaurantcard.h
     src/client/restaurantwindow.cpp src/client/restaurantwindow.h
     src/client/adminpanel.cpp    src/client/adminpanel.h
+    src/client/changepassworddialog.cpp src/client/changepassworddialog.h
     src/client/networkmanager.cpp src/client/networkmanager.h
     src/client/shoppingcart.cpp  src/client/shoppingcart.h
     src/client/shoppingcartpopup.cpp src/client/shoppingcartpopup.h
@@ -307,7 +309,10 @@ if (Qt${QT_VERSION_MAJOR}Test_FOUND AND NOT ANDROID)
         metrics_tests
         csv_tests
         handshake_tests
-        chatroom_tests)
+        chatroom_tests
+        accountsecurity_tests
+        refund_tests
+        validation_tests)
 
     # v2.16: the voice-search plumbing suite only exists when the
     # feature itself is on (it links the client library and whisper).
@@ -338,6 +343,22 @@ if (Qt${QT_VERSION_MAJOR}Test_FOUND AND NOT ANDROID)
         Qt${QT_VERSION_MAJOR}::Network)
     target_link_libraries(chatroom_tests PRIVATE iutfood_server
         Qt${QT_VERSION_MAJOR}::Network)
+    # v2.18: account-state enforcement (moderation revokes live sessions,
+    # out-of-band blocks bite on the next request) is wire behaviour too.
+    target_link_libraries(accountsecurity_tests PRIVATE iutfood_server
+        Qt${QT_VERSION_MAJOR}::Network)
+
+    # v2.18: the server's command-line contract (port validation,
+    # --no-demo-data, the first-admin bootstrap, the demo-credential
+    # warning) lives in src/server/main.cpp, outside every library above,
+    # so it is exercised against the real binary by a Python driver.
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if (Python3_Interpreter_FOUND)
+        add_test(NAME server_cli_tests
+                 COMMAND Python3::Interpreter
+                         ${CMAKE_CURRENT_SOURCE_DIR}/scripts/server_cli_test.py
+                         --server $<TARGET_FILE:iut-food-server>)
+    endif()
 
     # The v2.16 voice-search suite exercises the client library's engine
     # (WAV decode, normalization, snapping, no-model failure path) via

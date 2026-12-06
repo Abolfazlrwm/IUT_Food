@@ -5,6 +5,7 @@
 #include "loginthrottle.h"
 #include "mealplan.h"
 #include "orderstatus.h"
+#include "passwordpolicy.h"
 #include "reservation.h"
 #include "server.h"
 #include "version.h"
@@ -50,6 +51,13 @@ void ConnectionHandler::closeConnection()
 {
     if (m_socket && m_socket->state() == QAbstractSocket::ConnectedState)
         m_socket->disconnectFromHost(); // flushes the goodbye first
+}
+
+void ConnectionHandler::endSession(const QJsonObject &notice)
+{
+    sendJson(notice);
+    m_loggedUserId = -1;
+    closeConnection();
 }
 
 void ConnectionHandler::onReadyRead()
@@ -127,6 +135,29 @@ bool ConnectionHandler::authenticate(const QJsonObject &request, QJsonObject &re
         sendJson(response);
         return false;
     }
+
+    // v2.18: a valid token is not enough - the account behind it must
+    // still be allowed to act.  Before this, blocking, deleting or
+    // disapproving an account left every token it already held working
+    // for the rest of its sliding lifetime, i.e. indefinitely while the
+    // client kept talking.  One primary-key lookup per request also
+    // covers changes written out-of-band by another process sharing the
+    // database file.
+    if (!m_dbHandler->isAccountActive(session.userId)) {
+        m_sessions->revokeUser(session.userId);
+        if (m_loggedUserId == session.userId)
+            m_loggedUserId = -1; // stop routing order pushes to it
+        response[QLatin1String("success")] = false;
+        response[QLatin1String("error")] = QLatin1String("account_inactive");
+        response[QLatin1String("message")] =
+            QStringLiteral("This account has been blocked, removed or is awaiting approval.");
+        if (m_stats)
+            m_stats->authFailures.fetch_add(1, std::memory_order_relaxed);
+        AUDIT(QStringLiteral("session_rejected_inactive"), session.username,
+              QJsonObject({{QStringLiteral("ip"), peerAddress()}}));
+        sendJson(response);
+        return false;
+    }
     return true;
 }
 
@@ -172,6 +203,28 @@ static bool isOutdatedClient(const QString &clientVersion)
     const int serverMajor =
         QString::fromLatin1(IUT_FOOD_VERSION).section(QLatin1Char('.'), 0, 0).toInt(&serverOk);
     return serverOk && clientMajor < serverMajor;
+}
+
+//! v2.18: chat lines are relayed verbatim to the other party; bound them
+//! like any other user-supplied text (the 64 KiB frame cap was the only
+//! limit, and blank lines were relayed too).
+static constexpr int MaxChatMessageLength = 1000;
+//! v2.18: the login name a profile edit may set.  It was stored as sent -
+//! empty, padded with spaces or kilobytes long.
+static constexpr int MinUsernameLength = 3;
+static constexpr int MaxUsernameLength = 32;
+
+static bool isAcceptableUsername(const QString &name)
+{
+    if (name.size() < MinUsernameLength || name.size() > MaxUsernameLength ||
+        name != name.trimmed())
+        return false;
+    for (const QChar ch : name) {
+        if (ch.isSpace() || ch.category() == QChar::Other_Control ||
+            ch.category() == QChar::Other_Format)
+            return false; // no blanks, control or invisible formatting characters
+    }
+    return true;
 }
 
 void ConnectionHandler::processCommand(const QJsonObject &request)
@@ -338,6 +391,16 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             return;
         }
         const int userId = request.value(QLatin1String("user_id")).toInt();
+        // v2.18: the three commands that take an account out of service.
+        // An admin turning one of them on themselves would lock the only
+        // console that can undo it, so self-targeting is refused.
+        const bool disablesAccount = command == QLatin1String("block_user") ||
+                                     command == QLatin1String("delete_user") ||
+                                     command == QLatin1String("disapprove_restaurant");
+        if (disablesAccount && userId == session.userId) {
+            forbid(response, "Admins cannot block, delete or disapprove their own account.");
+            return;
+        }
         bool ok = false;
         if (command == QLatin1String("block_user"))
             ok = m_dbHandler->blockUser(userId);
@@ -358,6 +421,12 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
                                {QStringLiteral("target_id"), userId},
                                {QStringLiteral("ip"), peerAddress()}}));
         sendJson(response);
+        // v2.18: the moderated account loses its sessions right away and
+        // its open connections are told why before they are closed.
+        if (ok && disablesAccount) {
+            m_sessions->revokeUser(userId);
+            emit accountDisabled(userId, command);
+        }
     } else if (command == QLatin1String("get_audit_log")) {
         // v2.16: the audit trail is written for exactly one reader - the
         // admin.  Instead of forcing `docker compose exec` or SSH around,
@@ -584,11 +653,25 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
 
         // Local-first clients may already have written the same status to
         // their shared DB. Treat that exact state as an idempotent mirror.
-        response[QLatin1String("success")] =
-            (currentStatus == newStatus) || m_dbHandler->updateOrderStatus(orderId, newStatus);
+        // v2.18: a cancellation settles the order inside the same
+        // transaction (wallet refund + coupon release); the reply and the
+        // push name the refunded amount so both parties see where the
+        // money went.
+        double refunded = 0.0;
+        const bool ok = (currentStatus == newStatus) ||
+                        m_dbHandler->updateOrderStatus(orderId, newStatus, &refunded);
+        response[QLatin1String("success")] = ok;
+        if (refunded > 0.0)
+            response[QLatin1String("refunded")] = refunded;
         sendJson(response);
-        if (response.value(QLatin1String("success")).toBool())
-            emit orderStatusChanged(orderId, newStatus, this);
+        if (ok && currentStatus != newStatus && newStatus == OrderStatus::Cancelled)
+            AUDIT(QStringLiteral("order_cancelled"), session.username,
+                  QJsonObject({{QStringLiteral("order_id"), orderId},
+                               {QStringLiteral("from"), currentStatus},
+                               {QStringLiteral("refunded"), refunded},
+                               {QStringLiteral("ip"), peerAddress()}}));
+        if (ok)
+            emit orderStatusChanged(orderId, newStatus, refunded, this);
     }
 
     // ------------------------- customer commands ------------------------
@@ -635,6 +718,18 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             return;
         }
         QJsonArray orders;
+        // v2.18: one query for all items of all orders, grouped here -
+        // the old loop ran one item query per order (N+1), each a full
+        // scan of order_items until v2.18 indexed order_id.
+        QHash<int, QJsonArray> itemsByOrder;
+        QSqlQuery itemRows = m_dbHandler->getOrderItemsForCustomer(session.userId);
+        while (itemRows.next()) {
+            itemsByOrder[itemRows.value(0).toInt()].append(
+                QJsonObject{{QStringLiteral("food_id"), itemRows.value(1).toInt()},
+                            {QStringLiteral("food_name"), itemRows.value(2).toString()},
+                            {QStringLiteral("quantity"), itemRows.value(3).toInt()},
+                            {QStringLiteral("price_per_item"), itemRows.value(4).toDouble()}});
+        }
         QSqlQuery query = m_dbHandler->getOrdersForCustomer(session.userId);
         while (query.next()) {
             const int orderId = query.value(QStringLiteral("id")).toInt();
@@ -658,20 +753,7 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
                 query.value(QStringLiteral("payment_method")).toString();
             order[QLatin1String("scheduled_for")] =
                 query.value(QStringLiteral("scheduled_for")).toString();
-
-            QJsonArray orderItems;
-            QSqlQuery itemQuery = m_dbHandler->getOrderItems(orderId);
-            while (itemQuery.next()) {
-                orderItems.append(QJsonObject{
-                    {QStringLiteral("food_id"), itemQuery.value(QStringLiteral("food_id")).toInt()},
-                    {QStringLiteral("food_name"),
-                     itemQuery.value(QStringLiteral("food_name")).toString()},
-                    {QStringLiteral("quantity"),
-                     itemQuery.value(QStringLiteral("quantity")).toInt()},
-                    {QStringLiteral("price_per_item"),
-                     itemQuery.value(QStringLiteral("price_per_item")).toDouble()}});
-            }
-            order[QLatin1String("items")] = orderItems;
+            order[QLatin1String("items")] = itemsByOrder.value(orderId);
             orders.append(order);
         }
         response[QLatin1String("success")] = true;
@@ -910,6 +992,63 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         sendJson(response);
     }
 
+    // --------------------------- password (v2.18) ------------------------
+    else if (command == QLatin1String("change_password")) {
+        // The published demo passwords could never be rotated: no command
+        // and no screen existed for it.  The current password is required
+        // (a hijacked session alone cannot take the account over), a wrong
+        // one counts toward the same lockout as a failed login, and every
+        // OTHER session of the account is signed out on success.
+        const QString current = request.value(QLatin1String("current_password")).toString();
+        const QString next = request.value(QLatin1String("new_password")).toString();
+        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        if (m_loginThrottle) {
+            const LoginThrottle::Verdict verdict =
+                m_loginThrottle->verdict(session.username, nowMs);
+            if (verdict.blocked) {
+                response[QLatin1String("success")] = false;
+                response[QLatin1String("error")] = QLatin1String("account_locked");
+                response[QLatin1String("retry_after_seconds")] =
+                    int((verdict.retryAfterMs + 999) / 1000);
+                sendJson(response);
+                return;
+            }
+        }
+        const PasswordPolicy::Issue issue = PasswordPolicy::check(session.username, next);
+        if (issue != PasswordPolicy::Issue::None) {
+            response[QLatin1String("success")] = false;
+            response[QLatin1String("error")] = QLatin1String("weak_password");
+            response[QLatin1String("reason")] = PasswordPolicy::code(issue);
+            response[QLatin1String("message")] = PasswordPolicy::message(issue);
+            sendJson(response);
+            return;
+        }
+        if (!m_dbHandler->changePassword(session.userId, current, next)) {
+            if (m_loginThrottle)
+                m_loginThrottle->recordResult(session.username, false, nowMs);
+            if (m_stats)
+                m_stats->authFailures.fetch_add(1, std::memory_order_relaxed);
+            AUDIT(QStringLiteral("password_change_failed"), session.username,
+                  QJsonObject({{QStringLiteral("ip"), peerAddress()}}));
+            response[QLatin1String("success")] = false;
+            response[QLatin1String("error")] = QLatin1String("wrong_password");
+            response[QLatin1String("message")] = QStringLiteral("رمز عبور فعلی درست نیست.");
+            sendJson(response);
+            return;
+        }
+        if (m_loginThrottle)
+            m_loginThrottle->recordResult(session.username, true, nowMs);
+        const QString token = request.value(QLatin1String("token")).toString();
+        const int revoked = m_sessions->revokeUser(session.userId, token);
+        AUDIT(QStringLiteral("password_changed"), session.username,
+              QJsonObject({{QStringLiteral("other_sessions_revoked"), revoked},
+                           {QStringLiteral("ip"), peerAddress()}}));
+        response[QLatin1String("success")] = true;
+        response[QLatin1String("other_sessions_revoked")] = revoked;
+        sendJson(response);
+        emit otherSessionsRevoked(session.userId, QStringLiteral("password_changed"));
+    }
+
     // ---------------------- shared / profile commands --------------------
     else if (command == QLatin1String("get_restaurants")) {
         const QString name = request.value(QLatin1String("name")).toString();
@@ -991,7 +1130,10 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         // session decides whose plan is edited - a customer or another
         // restaurant can never rewrite someone else's kitchen week.
         const int restaurantId = request.value(QLatin1String("restaurant_id")).toInt();
-        if (restaurantId != session.userId) {
+        // v2.18: the role is checked explicitly too; before, a customer
+        // "publishing" a plan under their own id was only stopped deep in
+        // the data layer, with a plain success:false instead of forbidden.
+        if (session.role != QLatin1String("restaurant") || restaurantId != session.userId) {
             forbid(response, "Restaurants can only publish their own weekly plan.");
             return;
         }
@@ -1034,9 +1176,23 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             return;
         }
         const QJsonObject data = request.value(QLatin1String("data")).toObject();
-        const bool ok =
-            m_dbHandler->updateUserDetails(userId, data.value(QLatin1String("username")).toString(),
-                                           data.value(QLatin1String("address")).toString());
+        const QString newUsername = data.value(QLatin1String("username")).toString();
+        const QString address = data.value(QLatin1String("address")).toString();
+        if (!isAcceptableUsername(newUsername) || address.size() > 300) {
+            response[QLatin1String("success")] = false;
+            response[QLatin1String("error")] = QLatin1String("invalid_profile");
+            response[QLatin1String("message")] =
+                QStringLiteral("نام کاربری باید %1 تا %2 نویسه و بدون فاصله باشد.")
+                    .arg(MinUsernameLength)
+                    .arg(MaxUsernameLength);
+            sendJson(response);
+            return;
+        }
+        const bool ok = m_dbHandler->updateUserDetails(userId, newUsername, address);
+        // Live sessions quote the username in audit lines and as the
+        // server-stamped chat sender: keep them in step with the rename.
+        if (ok && newUsername != session.username)
+            m_sessions->renameUser(userId, newUsername);
         response[QLatin1String("success")] = ok;
         sendJson(response);
     }
@@ -1108,13 +1264,20 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             forbid(response, "Chat is private to the order's customer and restaurant.");
             return;
         }
+        const QString text = request.value(QLatin1String("message_text")).toString().trimmed();
+        if (text.isEmpty() || text.size() > MaxChatMessageLength) {
+            response[QLatin1String("success")] = false;
+            response[QLatin1String("error")] = QLatin1String("invalid_message");
+            response[QLatin1String("message")] =
+                QStringLiteral("پیام باید بین ۱ تا %1 نویسه باشد.").arg(MaxChatMessageLength);
+            sendJson(response);
+            return;
+        }
         QJsonObject chatMsg;
         chatMsg[QLatin1String("type")] = QLatin1String("new_chat_message_notification");
-        chatMsg[QLatin1String("data")] =
-            QJsonObject{{QStringLiteral("order_id"), orderId},
-                        {QStringLiteral("sender"), session.username},
-                        {QStringLiteral("message_text"),
-                         request.value(QLatin1String("message_text")).toString()}};
+        chatMsg[QLatin1String("data")] = QJsonObject{{QStringLiteral("order_id"), orderId},
+                                                     {QStringLiteral("sender"), session.username},
+                                                     {QStringLiteral("message_text"), text}};
         response[QLatin1String("success")] = true;
         sendJson(response);
         emit notificationForOrderParties(QList<int>{customerId, restaurantId}, chatMsg, this);

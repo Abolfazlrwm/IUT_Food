@@ -2,6 +2,7 @@
 #include "ui_client.h"
 
 #include "databasehandler.h"
+#include "changepassworddialog.h"
 #include "checkoutdialog.h"
 #include "mealplan.h"
 #include "menudialog.h"
@@ -149,6 +150,14 @@ Client::Client(int userId, const QString &username, DataBaseHandler *dbHandler, 
     connect(refreshAction, &QAction::triggered, this, [this]() {
         reloadRestaurants();
         requestRestaurantsFromServer();
+    });
+    // v2.18: the account's password can finally be changed (server-side
+    // when connected, mirrored into the local cache).
+    settingsMenu->addSeparator();
+    QAction *passwordAction = settingsMenu->addAction(QStringLiteral("تغییر رمز عبور…"));
+    connect(passwordAction, &QAction::triggered, this, [this]() {
+        ChangePasswordDialog dialog(m_userId, m_username, this);
+        dialog.exec();
     });
 
     connect(ShoppingCart::getInstance(), &ShoppingCart::cartUpdated, this,
@@ -952,6 +961,18 @@ void Client::onOrderStatusUpdated(const QJsonObject &orderData)
     statusBar()->showMessage(
         QStringLiteral("وضعیت سفارش #%1: %2").arg(orderId).arg(OrderStatus::toPersian(newStatus)),
         8000);
+
+    // v2.18: a cancelled wallet order is refunded by the server in the
+    // same transaction; say so, and refresh the wallet page behind it.
+    const double refunded = orderData.value(QLatin1String("refunded")).toDouble();
+    if (newStatus == OrderStatus::Cancelled && refunded > 0.0) {
+        Toast::show(this,
+                    QStringLiteral("سفارش #%1 لغو شد — %2 به کیف پول شما برگشت")
+                        .arg(UiFormat::persianNumber(orderId), UiFormat::price(refunded)),
+                    Toast::Kind::Success, 6000);
+        if (m_profilePanel)
+            m_profilePanel->refreshWallet();
+    }
 
     // v2.15: the audible version of the same news - the tracker dialog
     // updates in place, the chime reaches the user who is elsewhere.

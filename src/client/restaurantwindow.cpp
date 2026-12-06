@@ -1,10 +1,12 @@
 #include "restaurantwindow.h"
+#include "changepassworddialog.h"
 #include "mealplandialog.h"
 #include "networkmanager.h"
 #include "notificationsound.h"
 #include "orderstatus.h"
 #include "restaurant.h"
 #include "uiformat.h"
+#include "uiicons.h"
 
 #include <QAction>
 #include <QComboBox>
@@ -81,6 +83,14 @@ RestaurantWindow::RestaurantWindow(Restaurant *restaurant, QWidget *parent)
     soundAction->setChecked(NotificationSound::enabled());
     connect(soundAction, &QAction::toggled, this,
             [](bool on) { NotificationSound::setEnabled(on); });
+    // v2.18: kitchens can rotate their password (the demo kitchens all
+    // ship with the same published one).
+    settingsMenu->addSeparator();
+    QAction *passwordAction = settingsMenu->addAction(QStringLiteral("تغییر رمز عبور…"));
+    connect(passwordAction, &QAction::triggered, this, [this]() {
+        ChangePasswordDialog dialog(m_restaurant->getId(), m_restaurant->getUsername(), this);
+        dialog.exec();
+    });
     refreshOrdersFromServer();
 }
 
@@ -206,12 +216,20 @@ void RestaurantWindow::setupUi()
 
     m_confirmOrderButton = new QPushButton(QStringLiteral("تأیید سفارش"));
     m_shipOrderButton = new QPushButton(QStringLiteral("ارسال پیک"));
+    // v2.18: the server always let a kitchen reject a pending order, but
+    // the dashboard offered no way to do it - an order the kitchen could
+    // not cook just sat in "pending" with the customer's money held.
+    m_rejectOrderButton = new QPushButton(QStringLiteral("رد سفارش"));
+    UiIcons::setStyleClass(m_rejectOrderButton, QStringLiteral("danger"));
     m_confirmOrderButton->setEnabled(false);
     m_shipOrderButton->setEnabled(false);
+    m_rejectOrderButton->setEnabled(false);
 
     auto *orderButtons = new QHBoxLayout();
     orderButtons->addWidget(m_confirmOrderButton);
     orderButtons->addWidget(m_shipOrderButton);
+    orderButtons->addStretch(1);
+    orderButtons->addWidget(m_rejectOrderButton);
 
     ordersLayout->addWidget(m_ordersTable);
     ordersLayout->addLayout(orderButtons);
@@ -274,6 +292,8 @@ void RestaurantWindow::setupConnections()
             &RestaurantWindow::on_confirmOrderButton_clicked);
     connect(m_shipOrderButton, &QPushButton::clicked, this,
             &RestaurantWindow::on_shipOrderButton_clicked);
+    connect(m_rejectOrderButton, &QPushButton::clicked, this,
+            &RestaurantWindow::on_rejectOrderButton_clicked);
 
     connect(m_menuTable, &QTableWidget::itemSelectionChanged, this, [this]() {
         const int row = m_menuTable->currentRow();
@@ -294,12 +314,14 @@ void RestaurantWindow::setupConnections()
         if (row < 0) {
             m_confirmOrderButton->setEnabled(false);
             m_shipOrderButton->setEnabled(false);
+            m_rejectOrderButton->setEnabled(false);
             return;
         }
         // Canonical status travels in UserRole; the visible column is Persian.
         const QString status = m_ordersTable->item(row, 2)->data(Qt::UserRole).toString();
         m_confirmOrderButton->setEnabled(status == OrderStatus::Pending);
         m_shipOrderButton->setEnabled(status == OrderStatus::Confirmed);
+        m_rejectOrderButton->setEnabled(status == OrderStatus::Pending);
     });
 
     connect(m_chatSendButton, &QPushButton::clicked, this, [this]() {
@@ -396,8 +418,12 @@ void RestaurantWindow::onServerJsonReceived(const QJsonObject &response)
         }
         updateOrdersView();
         refreshChatOrders();
+        const double refunded = response.value(QLatin1String("refunded")).toDouble();
         statusBar()->showMessage(
-            QStringLiteral("وضعیت سفارش به‌روزرسانی شد."), 4000);
+            refunded > 0.0 ? QStringLiteral("سفارش #%1 رد شد و %2 به کیف پول مشتری برگشت.")
+                                 .arg(UiFormat::persianNumber(orderId), UiFormat::price(refunded))
+                           : QStringLiteral("وضعیت سفارش به‌روزرسانی شد."),
+            6000);
     }
 }
 
@@ -621,6 +647,36 @@ void RestaurantWindow::on_shipOrderButton_clicked()
     }
     m_pendingStatusOrderId = orderId;
     m_pendingStatusValue = QString(OrderStatus::Shipped);
+    net.sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("update_order_status")},
+                             {QStringLiteral("order_id"), orderId},
+                             {QStringLiteral("new_status"), m_pendingStatusValue}});
+}
+
+void RestaurantWindow::on_rejectOrderButton_clicked()
+{
+    const int row = m_ordersTable->currentRow();
+    if (row < 0)
+        return;
+    const int orderId = m_ordersTable->item(row, 0)->text().toInt();
+
+    NetworkManager &net = NetworkManager::instance();
+    if (!net.isConnected() || !net.hasSession() || m_pendingStatusOrderId > 0) {
+        QMessageBox::warning(this, QStringLiteral("عدم اتصال"),
+                             QStringLiteral("برای تغییر وضعیت سفارش باید به سرور متصل باشید."));
+        return;
+    }
+    const auto answer = QMessageBox::question(
+        this, QStringLiteral("رد سفارش"),
+        QStringLiteral(
+            "سفارش #%1 رد شود؟\nاین کار برگشت‌پذیر نیست؛ اگر مشتری با کیف پول "
+            "پرداخت کرده باشد، مبلغ به‌طور خودکار به او برمی‌گردد.")
+            .arg(UiFormat::persianNumber(orderId)),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (answer != QMessageBox::Yes)
+        return;
+
+    m_pendingStatusOrderId = orderId;
+    m_pendingStatusValue = QString(OrderStatus::Cancelled);
     net.sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("update_order_status")},
                              {QStringLiteral("order_id"), orderId},
                              {QStringLiteral("new_status"), m_pendingStatusValue}});

@@ -12,7 +12,74 @@ chips and a grid of restaurant cards - on top of a single token-based
 design system for both themes.  It also fixes a set of real bugs the
 v2.17 redesign had introduced or left behind.
 
+It is also the production-hardening release: an engineering audit of the
+server, the data layer and the wire protocol found accounts that kept
+working after they were blocked, cancelled wallet orders that never
+refunded, a documented production switch that did not exist, and several
+unbounded resources - all fixed below, each with regression tests (Qt
+Test suites 19 -> 22, test functions 110 -> 148, smoke checks 100 -> 116,
+plus a new command-line suite against the real server binary).
+
+### Security
+- **Blocked, deleted or disapproved accounts kept their sessions.** A
+  token outlived the account behind it for the rest of its sliding
+  lifetime - indefinitely while the client stayed busy.  The server now
+  re-checks the account on every authenticated request
+  (`account_inactive`), revokes the account's tokens when an admin
+  moderates it and closes its open connections with a new
+  `session_revoked` push.  Admins can no longer block, delete or
+  disapprove their own account.
+- **`--no-demo-data` did not exist.**  It was documented since v2.6 as the
+  production start, but never parsed: the documented command failed, and
+  every fresh server - the published container included - seeded the
+  demo accounts, `admin/admin123` among them.  It is implemented now,
+  together with a first-admin bootstrap from
+  `IUT_FOOD_BOOTSTRAP_ADMIN_PASSWORD` (environment, policy-checked, only
+  while no admin exists) and a startup warning while `admin/admin123`
+  still works.
+- **Passwords could not be changed at all.**  New `change_password`
+  command and a dialog for every role: the current password is required,
+  failures count toward the login lockout, one shared policy applies to
+  every new password (registration included, instead of a 4-character
+  minimum), and the account's other devices are signed out.
+- **Login timing revealed which usernames exist**: unknown, blocked or
+  unapproved usernames returned in microseconds while real ones paid a
+  PBKDF2 run.  Both now pay the same derivation.
+- **Unbounded login-throttle table**: every username ever tried stayed in
+  memory for the process lifetime.  Failures now decay, the table is
+  capped and pruned every minute, and a running lock is never evicted.
+- **Metrics listener**: request heads are capped at 8 KiB (431), a client
+  that hangs up mid-request no longer leaks its buffer (which a later
+  socket at the same address could have inherited), and idle
+  connections are dropped after 10 s.
+
 ### Fixed
+- **Cancelling an order kept the customer's money.**  A wallet-paid order
+  rejected by the kitchen or cancelled by the customer was never
+  refunded and its coupon use never released.  A cancellation now
+  settles both in the same transaction as the status change - computed
+  from the order's own ledger, so it can never pay out twice - and the
+  reply and the status push name the refunded amount.  `cancelled` is
+  terminal for every role (an admin can still cancel a delivered order
+  as a refund).
+- **Input accepted as-is**: `updateFoodItem` stored empty names and zero
+  or negative prices (breaking every later checkout of the dish); coupons
+  took negative limits, arbitrary expiry text, and a date-only expiry
+  ended at 00:00 of the day it named; `update_profile` stored any login
+  name; chat relayed blank lines and up to 64 KiB of text.  All are
+  validated now (`invalid_profile`, `invalid_message`, ...).
+- The customer settings field labelled "display name" renamed the
+  **login username**; it now edits the display name and address only.
+- A reservation sent with an explicit UTC offset was stored in that
+  offset's wall-clock time instead of the server's local time.
+- Moderating an account id that does not exist answered `success: true`.
+- `--port abc` silently listened on port 1 and `--port 70000` on 4464;
+  invalid ports now stop the server with a message.
+- `Server::disconnectClients()` iterated its client list while a
+  synchronous `disconnected()` removed entries from it.
+- The coupon minimum-order message printed large amounts as `1e+06`.
+- `CITATION.cff` still said 2.17.0, so the release-drift guard was red on
+  `main` after the storefront merge.
 - **The launcher's customer and restaurant buttons did nothing** - the
   redesign overwrote their `objectName` in `mainwindow.ui` for styling,
   which silently broke Qt's name-based `on_<object>_clicked`
@@ -91,6 +158,32 @@ v2.17 redesign had introduced or left behind.
   `removeItem`, `itemCount`, `restaurantId`, `restaurantName`.
 - `scripts/screenshot_driver.pro` - qmake build of the screenshot driver
   (also captures the cart popup and dark menu/tracker now).
+- **Order cancellation in the UI**: a "reject" button on the kitchen
+  dashboard (pending orders) and a "cancel order" button on the
+  customer's order page (while pending), both behind a confirmation; the
+  refund is announced with a toast / status-bar message and refunds are
+  listed as such in the wallet history (`UiFormat::walletEntry`).
+- **`ChangePasswordDialog`** in the customer and kitchen Settings menus and
+  the admin console; `PasswordPolicy` (`src/common/passwordpolicy.h`).
+- Server: `--no-demo-data`, `IUT_FOOD_BOOTSTRAP_ADMIN_PASSWORD` /
+  `IUT_FOOD_BOOTSTRAP_ADMIN_USER`, the `change_password` command, the
+  `session_revoked` push, the `refunded` field on status replies/pushes,
+  and the `account_inactive`, `weak_password`, `wrong_password`,
+  `invalid_profile` and `invalid_message` errors (docs/PROTOCOL.md).
+- Tests: `accountsecurity_tests`, `refund_tests`, `validation_tests`,
+  `server_cli_tests` (Python, against the real binary) and new cases in
+  eight existing suites; `scripts/bench_order_history.py`.
+
+### Performance
+- **Order history ~2.9x faster** (`get_my_orders`, 400 orders: median
+  34.4 ms -> 12.0 ms, p95 45.7 -> 17.9 ms, identical reply): one batched
+  item query instead of one per order, and a new index on
+  `order_items(order_id)`, which every order-detail read lacked (added by
+  `CREATE INDEX IF NOT EXISTS`, so existing databases gain it on start).
+- Functions that return a `QSqlQuery` no longer copy the shared cached
+  statement (deprecated since Qt 6.10, and one cursor shared by every
+  copy); single-row cached reads `finish()` so they stop pinning a WAL
+  read snapshot between requests.
 
 ### Changed
 - **ThemeManager** renders both themes from one stylesheet template and
@@ -98,6 +191,13 @@ v2.17 redesign had introduced or left behind.
   painted widgets read the same tokens via `ThemeManager::color()`.
 - Admin tables stretch to the panel width; destructive moderation buttons
   use the danger style.
+- **Order lifecycle**: `cancelled` is terminal for every role; an admin
+  can move a `delivered` order only to `cancelled` (a refund).
+- Moderation commands answer `success: false` for unknown ids.
+- New registrations need an 8+ character password that passes the
+  policy (existing accounts are not re-checked).
+- The admin console asks before the irreversible, cascading account
+  delete.
 
 ## [2.17.0] - 2026-12-04
 

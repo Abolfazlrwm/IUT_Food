@@ -63,11 +63,31 @@ public:
     bool approveRestaurant(int userId);
     bool disapproveRestaurant(int userId);
     bool loginUser(const QString &userName, const QString &password, QString &role, int &userId);
+    //! v2.18: replaces the password of an active account after verifying
+    //! \p currentPassword (PBKDF2, or a legacy SHA-256 row).  Policy checks
+    //! on \p newPassword are the caller's job (PasswordPolicy).  False when
+    //! the account is unknown/inactive or the current password is wrong.
+    bool changePassword(int userId, const QString &currentPassword, const QString &newPassword);
+    //! v2.18: true while \p userId may still act - the account exists, is
+    //! not blocked and (for restaurants) is approved; exactly the rule
+    //! loginUser() applies at sign-in.  The server re-checks it on every
+    //! authenticated request, so blocking, deleting or disapproving an
+    //! account takes effect on its live sessions immediately - even when
+    //! the change was written by another process sharing the database.
+    bool isAccountActive(int userId);
     QString getUserRole(const QString &username);
     QString getUserName(int userId);
     QSqlQuery getUserDetails(int userId);
     bool updateUserDetails(int userId, const QString &newUsername, const QString &newAddress);
+    //! v2.18: edits what the customer settings page actually shows - the
+    //! display name (`name`) and the delivery address - and never the
+    //! login name.  The page used to call updateUserDetails(), so typing
+    //! a new "display name" silently renamed the account's username.
+    bool updateDisplayProfile(int userId, const QString &displayName, const QString &address);
     int getUserId(const QString &username);
+    //! v2.18: number of accounts with \p role (the server's first-admin
+    //! bootstrap only runs while no admin exists at all).
+    int countUsersWithRole(const QString &role);
 
     // ----- restaurants ---------------------------------------------------
     QSqlQuery getAllRestaurants(const QString &typeFilter = QString(),
@@ -111,6 +131,11 @@ public:
     QSqlQuery getOrdersForCustomer(int customerId);
     QSqlQuery getOrderDetails(int orderId);
     QSqlQuery getOrderItems(int orderId);
+    //! v2.18: every item of every order of \p customerId in ONE query
+    //! (order_id, food_id, food_name, quantity, price_per_item), ordered
+    //! by order and then item - replaces one getOrderItems() call per
+    //! order in the order-history reply (the N+1 pattern).
+    QSqlQuery getOrderItemsForCustomer(int customerId);
     QSqlQuery getOrderByRequestId(int customerId, const QString &requestId);
     //! Legacy/local helper; returns the new row id.
     int createNewOrder(const QJsonObject &orderData);
@@ -121,7 +146,14 @@ public:
                               int customerId, const QString &requestId, int *orderId,
                               double *finalTotal, QString *errorMessage = nullptr);
     bool deleteOrder(int orderId);
-    bool updateOrderStatus(int orderId, const QString &newStatus);
+    //! Moves an order to \p newStatus.  v2.18: entering `cancelled`
+    //! settles the order in the same transaction - a wallet payment is
+    //! refunded to the customer (wallet_transactions kind 'refund') and
+    //! the coupon use it consumed is released.  The refund is computed
+    //! from the order's own wallet ledger (paid minus already refunded),
+    //! so it can never pay out twice.  \p refunded (optional) receives the
+    //! amount credited back by this call (0 when nothing was due).
+    bool updateOrderStatus(int orderId, const QString &newStatus, double *refunded = nullptr);
 
     // ----- wallet -------------------------------------------------------
     double getWalletBalance(int userId);
@@ -175,10 +207,14 @@ private:
     //! v2.4: prepared-statement reuse.  Returns a long-lived query that
     //! has already compiled \p sql; later calls just re-bind and exec,
     //! so the hot read paths skip the per-request parse/plan work.
-    //! Only queries that are consumed without re-entering the handler
-    //! are routed through here, and the server is single-threaded, so
-    //! reuse never collides.  The cache is dropped whenever the database
-    //! is reopened (statements belong to their connection).
+    //! v2.18: only for reads consumed INSIDE this class (and finish()ed
+    //! there).  Functions that hand a QSqlQuery to their caller prepare a
+    //! fresh one instead: returning the cached object meant copying it -
+    //! a deprecated operation since Qt 6.10 - and every copy shared one
+    //! cursor, so a second call re-executed the statement under a caller
+    //! that was still iterating the first result.  The cache is dropped
+    //! whenever the database is reopened (statements belong to their
+    //! connection).
     QSqlQuery &statement(const QString &sql);
 
     QSqlDatabase m_db;

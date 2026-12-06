@@ -47,14 +47,22 @@ inline bool isValid(const QString &canonical)
 
 //! Enforce the order lifecycle at the server boundary. Repeated delivery of
 //! the already-applied status is idempotent for local-first clients.
+//!
+//! v2.18: `cancelled` is terminal for everyone, admins included.  A
+//! cancellation now settles the order's money (wallet refund, coupon
+//! release); moving it back out would leave a "live" order that was
+//! already paid back.  A delivered order can still be cancelled by an
+//! admin - that is the refund path for a complaint - but not rewound.
 inline bool isAllowedTransition(const QString &role, const QString &current, const QString &next)
 {
     if (!isValid(next))
         return false;
     if (current == next)
         return true;
+    if (current == Cancelled)
+        return false;
     if (role == QLatin1String("admin"))
-        return true;
+        return current != Delivered || next == Cancelled;
     if (role == QLatin1String("restaurant")) {
         return (current == Pending && (next == Confirmed || next == Cancelled)) ||
                (current == Confirmed && next == Shipped);

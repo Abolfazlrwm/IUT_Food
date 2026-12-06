@@ -410,23 +410,35 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
         # The actual clickable control is labelled "ورود مدیر" in mainwindow.ui.
         return any("ورود مدیر" in (n["desc"] + n["text"]) and n["clickable"]
                    for n in nodes)
-    if not wait_ui(step, admin_btn, "launcher ready", 90):
-        screencap(step, art_dir, "02_no_launcher.png")
-        return ""
-    xml = dump_ui(art_dir, "dump_launcher.xml")
-    tap_node(step, parse_nodes(xml),
-             lambda n: "ورود مدیر" in (n["desc"] + n["text"]) and n["clickable"],
-             "admin entry")
-    # Keep evidence immediately after the tap, even if the dialog never opens.
-    screencap(step, art_dir, "02_after_admin_tap.png")
 
     # the dialog may take a while on the cold emulator - wait for the field
     def dialog_open(nodes, xml):
         return any("نام کاربری" in (n["desc"] + n["text"]) for n in nodes)
-    if not wait_ui(step, dialog_open, "login dialog", 90):
-        screencap(step, art_dir, "02_no_dialog.png")
+
+    def open_admin_dialog(tag=""):
+        """Launcher -> admin entry -> login dialog.  Used for the first
+        attempt AND after the recovery relaunch: a relaunched app starts
+        on the launcher, and the recovery used to start TAB-walking for
+        the password field right there - it could never find it ("never
+        focused within 14 TABs"), so the recovery path itself always
+        failed the first time it was actually needed."""
+        if not wait_ui(step, admin_btn, f"launcher ready{tag}", 90):
+            screencap(step, art_dir, f"02_no_launcher{tag}.png")
+            return False
+        xml = dump_ui(art_dir, f"dump_launcher{tag}.xml")
+        tap_node(step, parse_nodes(xml),
+                 lambda n: "ورود مدیر" in (n["desc"] + n["text"]) and n["clickable"],
+                 f"admin entry{tag}")
+        # Keep evidence immediately after the tap, even if the dialog never opens.
+        screencap(step, art_dir, f"02_after_admin_tap{tag}.png")
+        if not wait_ui(step, dialog_open, f"login dialog{tag}", 90):
+            screencap(step, art_dir, f"02_no_dialog{tag}.png")
+            return False
+        screencap(step, art_dir, f"02_login{tag}.png")
+        return True
+
+    if not open_admin_dialog():
         return ""
-    screencap(step, art_dir, "02_login.png")
 
     # Gboard stays ACTIVE, and the fields are reached by TAB navigation,
     # never by tapping.  Fifteen runs of evidence: with TAB focus (run 11)
@@ -599,6 +611,11 @@ def drive(step, art_dir, package, audit_path, audit_deadline_s=120):
             screencap(step, art_dir, "03_relaunch_crash.png")
             step.fail("app relaunch", "process died after the restart")
         step.ok("app relaunched", f"pid {pid}")
+
+        # the relaunched app is back on the launcher: open the admin
+        # dialog again before touching any field
+        if not open_admin_dialog(" (relaunch)"):
+            step.fail("relaunch dialog", "the admin login dialog never reopened")
 
         # attempt 2: username comes from the prefill - only the password
         verdict = fill_and_submit(fill_username=False, fill_password=True)

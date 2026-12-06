@@ -18,10 +18,15 @@ Server::Server(DataBaseHandler *dbHandler, QObject *parent)
     m_stats.startedAtMs = QDateTime::currentMSecsSinceEpoch();
 
     // Reap expired sessions every minute so abandoned logins cannot
-    // accumulate even when no request ever touches them again.
+    // accumulate even when no request ever touches them again.  v2.18:
+    // the login throttle is pruned on the same tick - every username an
+    // attacker tried used to stay in its table for the process lifetime.
     auto *sweeper = new QTimer(this);
-    connect(sweeper, &QTimer::timeout, this,
-            [this] { m_sessions.sweep(QDateTime::currentMSecsSinceEpoch()); });
+    connect(sweeper, &QTimer::timeout, this, [this] {
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        m_sessions.sweep(now);
+        m_loginThrottle.prune(now);
+    });
     sweeper->start(60 * 1000);
 }
 
@@ -104,6 +109,9 @@ void Server::spawnHandler(QTcpSocket *socket)
     connect(handler, &ConnectionHandler::notificationForOrderParties, this,
             &Server::onOrderNotification);
     connect(handler, &ConnectionHandler::orderStatusChanged, this, &Server::onStatusBroadcast);
+    connect(handler, &ConnectionHandler::accountDisabled, this, &Server::onAccountDisabled);
+    connect(handler, &ConnectionHandler::otherSessionsRevoked, this,
+            &Server::onOtherSessionsRevoked);
 
     m_clients.append(handler);
     LOG_INFO("server", QString("client connected (%1) | total clients: %2")
@@ -116,12 +124,17 @@ void Server::disconnectClients()
 {
     QJsonObject goodbye;
     goodbye[QLatin1String("type")] = QLatin1String("server_shutdown");
-    const int count = m_clients.size(); // closing may emit disconnected() inline
-    for (ConnectionHandler *client : std::as_const(m_clients)) {
+    // Iterate a snapshot: closing a plain socket whose write buffer is
+    // already flushed emits disconnected() synchronously, which reaches
+    // onClientDisconnected() and removeAll()s from m_clients while the
+    // loop is still walking it.  The copy detaches on that write, and
+    // the handlers themselves stay alive (deleteLater) for the loop.
+    const QList<ConnectionHandler *> clients = m_clients;
+    for (ConnectionHandler *client : clients) {
         client->sendJson(goodbye);
         client->closeConnection();
     }
-    LOG_INFO("server", QString("said goodbye to %1 client(s)").arg(count));
+    LOG_INFO("server", QString("said goodbye to %1 client(s)").arg(clients.size()));
 }
 
 void Server::onClientDisconnected(ConnectionHandler *handler)
@@ -137,12 +150,16 @@ void Server::onOrderNotification(const QList<int> &userIds, const QJsonObject &m
     deliverToUsers(userIds, message, origin);
 }
 
-void Server::onStatusBroadcast(int orderId, const QString &newStatus, ConnectionHandler *origin)
+void Server::onStatusBroadcast(int orderId, const QString &newStatus, double refunded,
+                               ConnectionHandler *origin)
 {
     QJsonObject notification;
     notification[QLatin1String("type")] = QLatin1String("order_status_update_notification");
-    notification[QLatin1String("data")] = QJsonObject{{QStringLiteral("order_id"), orderId},
-                                                      {QStringLiteral("new_status"), newStatus}};
+    QJsonObject data{{QStringLiteral("order_id"), orderId},
+                     {QStringLiteral("new_status"), newStatus}};
+    if (refunded > 0.0)
+        data[QLatin1String("refunded")] = refunded; // v2.18: cancellation refund
+    notification[QLatin1String("data")] = data;
     // v2.13: only the order's customer and its restaurant stay in sync;
     // the rest of the campus has no business watching this order move.
     QSqlQuery order = m_dbHandler->getOrderDetails(orderId);
@@ -161,4 +178,36 @@ void Server::deliverToUsers(const QList<int> &userIds, const QJsonObject &messag
         if (client != origin && targets.contains(client->loggedUserId()))
             client->sendJson(message);
     }
+}
+
+void Server::onAccountDisabled(int userId, const QString &reason)
+{
+    closeSessionsOf(userId, reason, nullptr);
+}
+
+void Server::onOtherSessionsRevoked(int userId, const QString &reason)
+{
+    closeSessionsOf(userId, reason, qobject_cast<ConnectionHandler *>(sender()));
+}
+
+void Server::closeSessionsOf(int userId, const QString &reason, ConnectionHandler *except)
+{
+    QJsonObject notice;
+    notice[QLatin1String("type")] = QLatin1String("session_revoked");
+    notice[QLatin1String("reason")] = reason;
+    // Snapshot for the same reason as disconnectClients(): endSession()
+    // may remove the handler from m_clients synchronously.
+    const QList<ConnectionHandler *> clients = m_clients;
+    int closed = 0;
+    for (ConnectionHandler *client : clients) {
+        if (client != except && client->loggedUserId() == userId) {
+            client->endSession(notice);
+            ++closed;
+        }
+    }
+    if (closed > 0)
+        LOG_INFO("server", QString("closed %1 connection(s) of account %2 (%3)")
+                               .arg(closed)
+                               .arg(userId)
+                               .arg(reason));
 }

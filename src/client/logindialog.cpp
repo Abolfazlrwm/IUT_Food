@@ -1,6 +1,7 @@
 #include "logindialog.h"
 #include "databasehandler.h"
 #include "networkmanager.h"
+#include "passwordpolicy.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -277,8 +278,12 @@ void LoginDialog::onRegisterClicked()
         showMessage(QStringLiteral("نام کاربری و رمز عبور را وارد کنید."), "error");
         return;
     }
-    if (password.size() < 4) {
-        showMessage(QStringLiteral("رمز عبور باید حداقل ۴ کاراکتر باشد."), "error");
+    // v2.18: the shared policy (8+ characters, not the username, not a
+    // top-of-the-list password) instead of the old 4-character minimum.
+    // Existing accounts keep signing in with whatever they already have.
+    const PasswordPolicy::Issue issue = PasswordPolicy::check(username, password);
+    if (issue != PasswordPolicy::Issue::None) {
+        showMessage(PasswordPolicy::message(issue), "error");
         return;
     }
 

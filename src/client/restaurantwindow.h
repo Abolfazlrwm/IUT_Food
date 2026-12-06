@@ -29,6 +29,9 @@ private slots:
     void on_deleteFoodButton_clicked();
     void on_confirmOrderButton_clicked();
     void on_shipOrderButton_clicked();
+    //! v2.18: rejects the selected pending order (pending -> cancelled);
+    //! the server refunds a wallet payment in the same transaction.
+    void on_rejectOrderButton_clicked();
 
 private:
     void setupUi();
@@ -68,6 +71,7 @@ private:
     QString m_pendingStatusValue;
     QPushButton *m_confirmOrderButton = nullptr;
     QPushButton *m_shipOrderButton = nullptr;
+    QPushButton *m_rejectOrderButton = nullptr;
 
     // chat panel
     QComboBox *m_chatOrderCombo = nullptr;

@@ -1,6 +1,7 @@
 #include "uiicons.h"
 #include "adminpanel.h"
 
+#include "changepassworddialog.h"
 #include "csvwriter.h"
 #include "networkmanager.h"
 #include "orderstatus.h"
@@ -79,9 +80,25 @@ AdminPanel::AdminPanel(QWidget *parent) : QMainWindow(parent)
         themeAction->setText(ThemeManager::isDark() ? QStringLiteral("تم روشن")
                                                     : QStringLiteral("تم تاریک"));
     });
+
+    // v2.18: the admin password can be rotated from the console itself -
+    // the server warns at startup while the demo admin123 is still valid.
+    QAction *passwordAction = menuBar()->addAction(QStringLiteral("تغییر رمز عبور"));
+    connect(passwordAction, &QAction::triggered, this, [this]() {
+        if (m_accountId <= 0)
+            return;
+        ChangePasswordDialog dialog(m_accountId, m_accountUsername, this);
+        dialog.exec();
+    });
 }
 
 AdminPanel::~AdminPanel() = default;
+
+void AdminPanel::setAccount(int userId, const QString &username)
+{
+    m_accountId = userId;
+    m_accountUsername = username;
+}
 
 void AdminPanel::setupUI()
 {
@@ -611,6 +628,20 @@ void AdminPanel::deleteSelectedUser()
                              QStringLiteral("ابتدا یک کاربر را انتخاب کنید!"));
         return;
     }
+    // v2.18: the delete cascades through the account's orders, reviews,
+    // favourites, menu and wallet history and cannot be undone - it used
+    // to fire on a single click.  Blocking is the reversible alternative.
+    const auto answer = QMessageBox::warning(
+        this, QStringLiteral("حذف دائمی حساب"),
+        QStringLiteral(
+            "حساب شماره %1 برای همیشه حذف شود؟\n\n"
+            "سفارش‌ها، نظرها، منو و تراکنش‌های کیف پولِ این حساب هم پاک می‌شوند "
+            "و این کار برگشت‌پذیر نیست. اگر فقط می‌خواهید دسترسی را قطع کنید، "
+            "«مسدود کردن» را انتخاب کنید.")
+            .arg(userId),
+        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+    if (answer != QMessageBox::Yes)
+        return;
     m_network->sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("delete_user")},
                                     {QStringLiteral("user_id"), userId}});
 }

@@ -384,6 +384,51 @@ private slots:
         }
         QVERIFY(seenScheduled);
     }
+
+    //! v2.18: the order-history reply reads every item of every order in
+    //! one query (it used to run one query per order).  The batched rows
+    //! must be exactly what the per-order reads return, and order_items
+    //! must carry the index that makes the lookup cheap.
+    void batchedHistoryItemsMatchPerOrderReads()
+    {
+        auto &db = DataBaseHandler::instance();
+        QMap<int, QStringList> perOrder;
+        QSqlQuery orders = db.getOrdersForCustomer(customerId());
+        QList<int> orderIds;
+        while (orders.next())
+            orderIds << orders.value(QStringLiteral("id")).toInt();
+        QVERIFY(!orderIds.isEmpty());
+        for (const int orderId : std::as_const(orderIds)) {
+            QSqlQuery items = db.getOrderItems(orderId);
+            while (items.next())
+                perOrder[orderId]
+                    << QStringLiteral("%1x%2@%3")
+                           .arg(items.value(QStringLiteral("food_name")).toString())
+                           .arg(items.value(QStringLiteral("quantity")).toInt())
+                           .arg(items.value(QStringLiteral("price_per_item")).toDouble());
+        }
+
+        QMap<int, QStringList> batched;
+        QSqlQuery all = db.getOrderItemsForCustomer(customerId());
+        while (all.next())
+            batched[all.value(0).toInt()] << QStringLiteral("%1x%2@%3")
+                                                 .arg(all.value(2).toString())
+                                                 .arg(all.value(3).toInt())
+                                                 .arg(all.value(4).toDouble());
+        QVERIFY(!batched.isEmpty());
+        QCOMPARE(batched, perOrder);
+
+        // Nobody else's items leak in: the restaurant has no orders as a buyer.
+        QVERIFY(!db.getOrderItemsForCustomer(restaurantId()).next());
+
+        QSqlQuery indexes(QSqlDatabase::database());
+        QVERIFY(indexes.exec(QStringLiteral("PRAGMA index_list(order_items)")));
+        QStringList names;
+        while (indexes.next())
+            names << indexes.value(QStringLiteral("name")).toString();
+        QVERIFY2(names.contains(QStringLiteral("idx_order_items_order")),
+                 qPrintable(names.join(QLatin1Char(','))));
+    }
 };
 
 QTEST_MAIN(OrdersTests)

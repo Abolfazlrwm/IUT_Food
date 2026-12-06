@@ -48,6 +48,12 @@ private:
     QWidget *createOrderDetailPage();
     void loadOrderDetails(int orderId);
     void markOrderDelivered();
+    //! v2.18: cancels the open order while it is still pending; the
+    //! server refunds a wallet payment in the same transaction.
+    void cancelCurrentOrder();
+    //! Sends one update_order_status for the open order (shared by
+    //! "received it" and "cancel").
+    void requestStatusChange(const QString &newStatus);
     void reorderSelectedOrder();
 
     DataBaseHandler *m_dbHandler;
@@ -67,6 +73,7 @@ private:
     int m_currentRating = 0;
     QHash<int, QJsonObject> m_remoteOrders;
     int m_pendingStatusOrderId = -1;
+    QString m_pendingStatusValue; //!< the status requested by m_pendingStatusOrderId
     int m_pendingReviewOrderId = -1;
     int m_pendingReviewRating = 0;
     QString m_pendingReviewText;

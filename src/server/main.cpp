@@ -19,12 +19,79 @@
 #include "backupmanager.h"
 #include "logger.h"
 #include "metricsserver.h"
+#include "passwordpolicy.h"
 #include "server.h"
 #include "version.h"
 
 namespace {
 
 std::atomic<bool> g_stopRequested{false};
+
+//! v2.18: strict TCP port parsing.  The old `quint16(qMax(1, toInt()))`
+//! turned "abc" into port 1 and 70000 into 4464 without a word.
+bool parsePort(const QString &text, quint16 *port)
+{
+    bool ok = false;
+    const int value = text.trimmed().toInt(&ok);
+    if (!ok || value < 1 || value > 65535)
+        return false;
+    *port = quint16(value);
+    return true;
+}
+
+//! v2.18: first-admin bootstrap for production databases started with
+//! --no-demo-data.  The password comes from the environment
+//! (IUT_FOOD_BOOTSTRAP_ADMIN_PASSWORD, optional ..._USER, default
+//! "admin") so it never appears in the process list or shell history,
+//! and it is only used while the database has no admin at all - a
+//! restart with the variable still set changes nothing.
+bool bootstrapAdmin(DataBaseHandler &db)
+{
+    const QString password = qEnvironmentVariable("IUT_FOOD_BOOTSTRAP_ADMIN_PASSWORD");
+    if (password.isEmpty())
+        return true; // nothing requested
+    const QString user =
+        qEnvironmentVariable("IUT_FOOD_BOOTSTRAP_ADMIN_USER", QStringLiteral("admin")).trimmed();
+    if (db.countUsersWithRole(QStringLiteral("admin")) > 0) {
+        LOG_INFO("bootstrap", "an admin account already exists - "
+                              "IUT_FOOD_BOOTSTRAP_ADMIN_PASSWORD is ignored");
+        return true;
+    }
+    const PasswordPolicy::Issue issue = PasswordPolicy::check(user, password);
+    if (user.isEmpty() || issue != PasswordPolicy::Issue::None) {
+        LOG_ERROR("bootstrap", QString("refusing to create the first admin: the password fails "
+                                       "the policy (%1); use at least %2 characters")
+                                   .arg(user.isEmpty() ? QStringLiteral("empty username")
+                                                       : PasswordPolicy::code(issue))
+                                   .arg(PasswordPolicy::MinLength));
+        return false;
+    }
+    if (!db.registerUser(user, password, QStringLiteral("admin"))) {
+        LOG_ERROR("bootstrap", QString("could not create the admin account '%1'").arg(user));
+        return false;
+    }
+    LOG_INFO("bootstrap", QString("created the first admin account '%1'").arg(user));
+    AUDIT(QStringLiteral("admin_bootstrapped"), user, QJsonObject());
+    return true;
+}
+
+//! v2.18: a server that still accepts the published demo credential is
+//! an open admin console for anyone who can reach the port.  Checked
+//! once at startup (one PBKDF2 run) and reported loudly; nothing is
+//! changed automatically, so the demo keeps working.
+void warnAboutDemoCredentials(DataBaseHandler &db)
+{
+    QString role;
+    int userId = -1;
+    if (db.loginUser(QStringLiteral("admin"), QStringLiteral("admin123"), role, userId) &&
+        role == QLatin1String("admin")) {
+        LOG_WARNING("security",
+                    "the published demo admin login admin/admin123 is ACTIVE on this database. "
+                    "Change it (client: profile -> change password, or the change_password "
+                    "command) before exposing this server, or start production from a fresh "
+                    "database with --no-demo-data and IUT_FOOD_BOOTSTRAP_ADMIN_PASSWORD.");
+    }
+}
 
 #ifndef _WIN32
 //! POSIX signal path: only an async-signal-safe atomic store happens
@@ -193,18 +260,35 @@ int main(int argc, char *argv[])
                                   QStringLiteral("Host for --healthcheck (default "
                                                  "127.0.0.1)."),
                                   QStringLiteral("host"), QStringLiteral("127.0.0.1"));
+    // v2.18: documented since v2.6 ("production start") but never parsed,
+    // so the documented command failed with "Unknown option" and every
+    // fresh server - the published container included - seeded the
+    // demo accounts, admin/admin123 among them.
+    QCommandLineOption noDemoDataOption(
+        QStringLiteral("no-demo-data"),
+        QStringLiteral("Do not seed the demo restaurants, accounts and coupons into a fresh "
+                       "database (production). Create the first admin by setting "
+                       "IUT_FOOD_BOOTSTRAP_ADMIN_PASSWORD (and optionally "
+                       "IUT_FOOD_BOOTSTRAP_ADMIN_USER) in the environment."));
     parser.addOptions({portOption, dbOption, tlsCertOption, tlsKeyOption, logFileOption,
                        logLevelOption, backupDirOption, backupIntervalOption, backupKeepOption,
-                       auditFileOption, metricsPortOption, healthCheckOption, hostOption});
+                       auditFileOption, metricsPortOption, healthCheckOption, hostOption,
+                       noDemoDataOption});
     parser.process(app);
+
+    quint16 port = 0;
+    if (!parsePort(parser.value(portOption), &port)) {
+        std::fprintf(stderr, "invalid --port '%s': expected a number between 1 and 65535\n",
+                     qPrintable(parser.value(portOption)));
+        return 2;
+    }
 
     // v2.7: the health check must run before any database is touched -
     // it probes a REMOTE server, and inside the container the real
     // server already owns the SQLite file.
     if (parser.isSet(healthCheckOption)) {
-        const quint16 probePort = quint16(qMax(1, parser.value(portOption).toInt()));
         const bool probeTls = parser.isSet(tlsCertOption) && parser.isSet(tlsKeyOption);
-        return runHealthCheck(parser.value(hostOption), probePort, probeTls) ? 0 : 1;
+        return runHealthCheck(parser.value(hostOption), port, probeTls) ? 0 : 1;
     }
 
     Logger::instance().configure(parser.value(logFileOption),
@@ -223,7 +307,13 @@ int main(int argc, char *argv[])
         LOG_ERROR("server", "failed to create tables");
         return 1;
     }
-    seedDemoData(db); // no-op unless the database is fresh
+    if (parser.isSet(noDemoDataOption))
+        LOG_INFO("server", "--no-demo-data: a fresh database stays empty");
+    else
+        seedDemoData(db); // no-op unless the database is fresh
+    if (!bootstrapAdmin(db))
+        return 1;
+    warnAboutDemoCredentials(db);
 
     Server server(&db);
     const bool tlsRequested = parser.isSet(tlsCertOption) || parser.isSet(tlsKeyOption);
@@ -242,7 +332,6 @@ int main(int argc, char *argv[])
                               "scripts/generate_certs.sh and pass --tls-cert/--tls-key; "
                               "the desktop client connects with TLS by default.");
     }
-    const quint16 port = quint16(qMax(1, parser.value(portOption).toInt()));
     if (!server.listen(QHostAddress::Any, port)) {
         LOG_ERROR("server",
                   QString("failed to start on port %1: %2").arg(port).arg(server.errorString()));
@@ -263,7 +352,12 @@ int main(int argc, char *argv[])
     // (scraping runs on an internal network); see docs/METRICS.md.
     MetricsServer metrics(&server);
     if (parser.isSet(metricsPortOption)) {
-        const quint16 metricsPort = quint16(qMax(1, parser.value(metricsPortOption).toInt()));
+        quint16 metricsPort = 0;
+        if (!parsePort(parser.value(metricsPortOption), &metricsPort)) {
+            LOG_ERROR("server", QString("invalid --metrics-port '%1': expected 1..65535")
+                                    .arg(parser.value(metricsPortOption)));
+            return 2;
+        }
         if (!metrics.listen(QHostAddress::Any, metricsPort)) {
             LOG_ERROR("server", QString("failed to open the metrics port %1: %2")
                                     .arg(metricsPort)

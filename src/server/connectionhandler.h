@@ -49,6 +49,11 @@ public:
     //! before still reach the peer).
     void closeConnection();
 
+    //! v2.18: ends this connection's identity - sends \p notice (e.g. a
+    //! session_revoked push), forgets the logged-in user so no further
+    //! order traffic is routed here, and closes the socket.
+    void endSession(const QJsonObject &notice);
+
 signals:
     void disconnected(ConnectionHandler *handler);
     //! v2.13: a notification that must reach only the sessions of the
@@ -57,8 +62,17 @@ signals:
     void notificationForOrderParties(const QList<int> &userIds, const QJsonObject &message,
                                      ConnectionHandler *origin);
     //! Emitted after update_order_status; the Server delivers it to the
-    //! order's parties only (customer + restaurant).
-    void orderStatusChanged(int orderId, const QString &newStatus, ConnectionHandler *origin);
+    //! order's parties only (customer + restaurant).  \p refunded is the
+    //! wallet amount a cancellation credited back (v2.18; 0 otherwise).
+    void orderStatusChanged(int orderId, const QString &newStatus, double refunded,
+                            ConnectionHandler *origin);
+    //! v2.18: an admin blocked, deleted or disapproved \p userId.  The
+    //! sessions are already revoked; the Server tells that user's open
+    //! connections why (\p reason is the moderation command) and closes them.
+    void accountDisabled(int userId, const QString &reason);
+    //! v2.18: \p userId changed its password from THIS connection; every
+    //! other connection of the account is told and closed (this one stays).
+    void otherSessionsRevoked(int userId, const QString &reason);
 
 private slots:
     void onReadyRead();

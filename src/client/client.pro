@@ -18,6 +18,7 @@ INCLUDEPATH += ../common ../../resources
 SOURCES += \
     main.cpp \
     adminpanel.cpp \
+    changepassworddialog.cpp \
     client.cpp \
     checkoutdialog.cpp \
     logindialog.cpp \
@@ -46,6 +47,7 @@ SOURCES += \
 
 HEADERS += \
     adminpanel.h \
+    changepassworddialog.h \
     client.h \
     checkoutdialog.h \
     logindialog.h \
@@ -78,6 +80,7 @@ HEADERS += \
     ../common/mealplan.h \
     ../common/order.h \
     ../common/orderstatus.h \
+    ../common/passwordpolicy.h \
     ../common/user.h \
     ../common/version.h
 
