@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTimer>
 #include <QString>
 #include <QStringList>
 
@@ -40,10 +41,26 @@
 class MetricsServer : public QTcpServer
 {
 public:
+    //! v2.18: a request head larger than this is answered with 431 and
+    //! the connection is closed.  A real scrape is a few hundred bytes;
+    //! before the cap, a client that never sent the blank line could
+    //! grow its buffer without bound.
+    static constexpr int MaxRequestBytes = 8 * 1024;
+    //! v2.18: default idle budget per connection.  A scraper answers in
+    //! milliseconds; a socket that sends nothing (or never reads the
+    //! response) is aborted instead of being held open forever.
+    static constexpr int DefaultIdleTimeoutMs = 10 * 1000;
+
     explicit MetricsServer(Server *server, QObject *parent = nullptr)
         : QTcpServer(parent), m_server(server)
     {
     }
+
+    //! Tests shorten the idle budget; production keeps the default.
+    void setIdleTimeoutMs(int ms) { m_idleTimeoutMs = qMax(1, ms); }
+
+    //! Connections with a partially received request head (tests).
+    int pendingRequestCount() const { return int(m_buffers.size()); }
 
     //! True when \p path is served (anything else gets a 404, so a
     //! scraper pointing at the wrong URL says so instead of hanging).
@@ -131,11 +148,31 @@ protected:
             delete socket;
             return;
         }
-        connect(socket, &QTcpSocket::disconnected, socket, &QTcpSocket::deleteLater);
+        // v2.18: the buffer entry is dropped together with the socket.
+        // It used to survive a client that hung up mid-request, leaking
+        // memory - and a later socket allocated at the same address would
+        // have inherited the stale bytes as the start of its request.
+        connect(socket, &QTcpSocket::disconnected, this, [this, socket] {
+            m_buffers.remove(socket);
+            socket->deleteLater();
+        });
+
+        // v2.18: idle guard.  The timer is a child of the socket, so it
+        // dies with it; it is never stopped, which also covers a peer
+        // that stops reading after the response was written.
+        auto *idle = new QTimer(socket);
+        idle->setSingleShot(true);
+        connect(idle, &QTimer::timeout, socket, [socket] { socket->abort(); });
+        idle->start(m_idleTimeoutMs);
 
         connect(socket, &QTcpSocket::readyRead, this, [this, socket] {
             QByteArray &buffer = m_buffers[socket];
             buffer += socket->readAll();
+            if (buffer.size() > MaxRequestBytes) {
+                m_buffers.remove(socket);
+                writeResponse(socket, 431, QStringLiteral("Request Header Fields Too Large\n"));
+                return;
+            }
             const int headerEnd = buffer.indexOf("\r\n\r\n");
             if (headerEnd < 0 && !buffer.endsWith('\n'))
                 return; // keep waiting for the rest of the request head
@@ -171,6 +208,7 @@ private:
         const char *reason = status == 200   ? "OK"
                              : status == 404 ? "Not Found"
                              : status == 405 ? "Method Not Allowed"
+                             : status == 431 ? "Request Header Fields Too Large"
                                              : "Internal Server Error";
         QByteArray head;
         head += QByteArray("HTTP/1.1 ") + QByteArray::number(status) + ' ' + reason + "\r\n";
@@ -188,6 +226,7 @@ private:
     //! the moment a request completes or the socket disappears.
     QHash<QTcpSocket *, QByteArray> m_buffers;
     Server *m_server = nullptr;
+    int m_idleTimeoutMs = DefaultIdleTimeoutMs;
 };
 
 #endif // METRICSSERVER_H

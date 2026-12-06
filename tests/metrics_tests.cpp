@@ -184,6 +184,49 @@ private slots:
         QCOMPARE(head.size() - headerEnd, 0);
     }
 
+    //! v2.18: a request head that never ends used to grow its buffer
+    //! without bound.  Past MaxRequestBytes the listener answers 431 and
+    //! hangs up.
+    void oversizedRequestIsRefused()
+    {
+        const QByteArray flood(MetricsServer::MaxRequestBytes + 1024, 'a'); // no newline at all
+        const QByteArray response = httpGet(flood);
+        QVERIFY2(response.startsWith("HTTP/1.1 431 Request Header Fields Too Large\r\n"),
+                 response.left(80).constData());
+        QCOMPARE(m_metrics->pendingRequestCount(), 0);
+    }
+
+    //! v2.18: a client that hangs up mid-request leaves nothing behind
+    //! (the old code kept the half buffer keyed by a dangling pointer).
+    void abandonedRequestLeavesNoBuffer()
+    {
+        QTcpSocket sock;
+        sock.connectToHost(QHostAddress::LocalHost, m_port);
+        QTRY_VERIFY_WITH_TIMEOUT(sock.state() == QAbstractSocket::ConnectedState, 3000);
+        sock.write("GET /metr"); // the request head never completes
+        sock.flush();
+        QTRY_COMPARE_WITH_TIMEOUT(m_metrics->pendingRequestCount(), 1, 3000);
+
+        sock.abort();
+        QTRY_COMPARE_WITH_TIMEOUT(m_metrics->pendingRequestCount(), 0, 3000);
+    }
+
+    //! v2.18: a connection that sends nothing is aborted after the idle
+    //! budget instead of being held open forever (slow-loris guard).
+    void idleConnectionIsClosed()
+    {
+        m_metrics->setIdleTimeoutMs(300);
+        QTcpSocket sock;
+        sock.connectToHost(QHostAddress::LocalHost, m_port);
+        QTRY_VERIFY_WITH_TIMEOUT(sock.state() == QAbstractSocket::ConnectedState, 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(sock.state() == QAbstractSocket::UnconnectedState, 5000);
+        m_metrics->setIdleTimeoutMs(MetricsServer::DefaultIdleTimeoutMs);
+
+        // The listener itself is unaffected and keeps answering.
+        QVERIFY(httpGet(QByteArrayLiteral("GET /metrics HTTP/1.1\r\n\r\n"))
+                    .startsWith("HTTP/1.1 200 OK\r\n"));
+    }
+
 private:
     //! Parses "<metric> <value>" out of the rendered body.
     static qlonglong valueOf(const QString &body, const QString &metric)
