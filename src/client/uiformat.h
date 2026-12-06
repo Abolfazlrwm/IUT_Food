@@ -100,6 +100,21 @@ inline QString rating(double value)
     return persianDigits(QString::number(value, 'f', 1)).replace(QLatin1Char('.'), QChar(0x066B));
 }
 
+//! v2.18: one wording for every wallet ledger row.  The profile page
+//! renders both the local cache and the server's answer through it (the
+//! two copies had drifted), and cancellation refunds - credited back by
+//! the server since v2.18 - read as what they are instead of looking
+//! like a second payment.
+inline QString walletEntry(const QString &kind, double amount, int orderId)
+{
+    if (kind == QLatin1String("topup"))
+        return QStringLiteral("+ شارژ کیف پول — %1").arg(price(amount));
+    if (kind == QLatin1String("refund"))
+        return QStringLiteral("+ بازگشت وجه سفارش لغوشده #%1 — %2")
+            .arg(persianNumber(orderId), price(amount));
+    return QStringLiteral("− پرداخت سفارش #%1 — %2").arg(persianNumber(orderId), price(amount));
+}
+
 } // namespace UiFormat
 
 #endif // UIFORMAT_H
