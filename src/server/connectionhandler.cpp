@@ -718,6 +718,18 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             return;
         }
         QJsonArray orders;
+        // v2.18: one query for all items of all orders, grouped here -
+        // the old loop ran one item query per order (N+1), each a full
+        // scan of order_items until v2.18 indexed order_id.
+        QHash<int, QJsonArray> itemsByOrder;
+        QSqlQuery itemRows = m_dbHandler->getOrderItemsForCustomer(session.userId);
+        while (itemRows.next()) {
+            itemsByOrder[itemRows.value(0).toInt()].append(
+                QJsonObject{{QStringLiteral("food_id"), itemRows.value(1).toInt()},
+                            {QStringLiteral("food_name"), itemRows.value(2).toString()},
+                            {QStringLiteral("quantity"), itemRows.value(3).toInt()},
+                            {QStringLiteral("price_per_item"), itemRows.value(4).toDouble()}});
+        }
         QSqlQuery query = m_dbHandler->getOrdersForCustomer(session.userId);
         while (query.next()) {
             const int orderId = query.value(QStringLiteral("id")).toInt();
@@ -741,20 +753,7 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
                 query.value(QStringLiteral("payment_method")).toString();
             order[QLatin1String("scheduled_for")] =
                 query.value(QStringLiteral("scheduled_for")).toString();
-
-            QJsonArray orderItems;
-            QSqlQuery itemQuery = m_dbHandler->getOrderItems(orderId);
-            while (itemQuery.next()) {
-                orderItems.append(QJsonObject{
-                    {QStringLiteral("food_id"), itemQuery.value(QStringLiteral("food_id")).toInt()},
-                    {QStringLiteral("food_name"),
-                     itemQuery.value(QStringLiteral("food_name")).toString()},
-                    {QStringLiteral("quantity"),
-                     itemQuery.value(QStringLiteral("quantity")).toInt()},
-                    {QStringLiteral("price_per_item"),
-                     itemQuery.value(QStringLiteral("price_per_item")).toDouble()}});
-            }
-            order[QLatin1String("items")] = orderItems;
+            order[QLatin1String("items")] = itemsByOrder.value(orderId);
             orders.append(order);
         }
         response[QLatin1String("success")] = true;

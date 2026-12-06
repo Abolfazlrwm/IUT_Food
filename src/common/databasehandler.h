@@ -131,6 +131,11 @@ public:
     QSqlQuery getOrdersForCustomer(int customerId);
     QSqlQuery getOrderDetails(int orderId);
     QSqlQuery getOrderItems(int orderId);
+    //! v2.18: every item of every order of \p customerId in ONE query
+    //! (order_id, food_id, food_name, quantity, price_per_item), ordered
+    //! by order and then item - replaces one getOrderItems() call per
+    //! order in the order-history reply (the N+1 pattern).
+    QSqlQuery getOrderItemsForCustomer(int customerId);
     QSqlQuery getOrderByRequestId(int customerId, const QString &requestId);
     //! Legacy/local helper; returns the new row id.
     int createNewOrder(const QJsonObject &orderData);
@@ -202,10 +207,14 @@ private:
     //! v2.4: prepared-statement reuse.  Returns a long-lived query that
     //! has already compiled \p sql; later calls just re-bind and exec,
     //! so the hot read paths skip the per-request parse/plan work.
-    //! Only queries that are consumed without re-entering the handler
-    //! are routed through here, and the server is single-threaded, so
-    //! reuse never collides.  The cache is dropped whenever the database
-    //! is reopened (statements belong to their connection).
+    //! v2.18: only for reads consumed INSIDE this class (and finish()ed
+    //! there).  Functions that hand a QSqlQuery to their caller prepare a
+    //! fresh one instead: returning the cached object meant copying it -
+    //! a deprecated operation since Qt 6.10 - and every copy shared one
+    //! cursor, so a second call re-executed the statement under a caller
+    //! that was still iterating the first result.  The cache is dropped
+    //! whenever the database is reopened (statements belong to their
+    //! connection).
     QSqlQuery &statement(const QString &sql);
 
     QSqlDatabase m_db;

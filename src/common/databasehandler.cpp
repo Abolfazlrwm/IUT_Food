@@ -241,6 +241,10 @@ bool DataBaseHandler::createTables()
         "CREATE INDEX IF NOT EXISTS idx_reviews_restaurant ON reviews(restaurant_id)",
         "CREATE INDEX IF NOT EXISTS idx_wallet_user ON wallet_transactions(user_id)",
         "CREATE INDEX IF NOT EXISTS idx_mealplan_restaurant ON meal_plans(restaurant_id)",
+        // v2.18: every order-detail, history and receipt read looks items
+        // up by order_id, which had no index - each lookup scanned the
+        // whole order_items table.
+        "CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id)",
     };
 
     for (const QString &statement : statements) {
@@ -593,7 +597,9 @@ QSqlQuery DataBaseHandler::getAllRestaurants(const QString &typeFilter,
     }
     sql += QStringLiteral(" ORDER BY name");
 
-    QSqlQuery &q = statement(sql);
+    QSqlQuery q(m_db);
+    q.setForwardOnly(true);
+    q.prepare(sql);
     if (wantsFilter(typeFilter))
         q.bindValue(QStringLiteral(":type"), typeFilter.trimmed());
     if (wantsFilter(locationFilter))
@@ -794,13 +800,14 @@ QSqlQuery DataBaseHandler::searchFoods(const QString &needle)
     // inside it.  The :blank flag keeps an empty needle from turning
     // into LIKE '%%' - "match the whole menu" is never what a search
     // means, so the empty case answers nothing at all.
-    QSqlQuery &q =
-        statement(QStringLiteral("SELECT f.id, f.restaurant_id, f.name, f.price, f.description, "
-                                 "u.name AS restaurant_name FROM foods f "
-                                 "JOIN users u ON u.id = f.restaurant_id "
-                                 "WHERE u.role = 'restaurant' AND u.is_approved = 1 "
-                                 "AND :blank = 0 AND f.name LIKE :needle "
-                                 "ORDER BY u.name, f.name"));
+    QSqlQuery q(m_db);
+    q.setForwardOnly(true);
+    q.prepare(QStringLiteral("SELECT f.id, f.restaurant_id, f.name, f.price, f.description, "
+                             "u.name AS restaurant_name FROM foods f "
+                             "JOIN users u ON u.id = f.restaurant_id "
+                             "WHERE u.role = 'restaurant' AND u.is_approved = 1 "
+                             "AND :blank = 0 AND f.name LIKE :needle "
+                             "ORDER BY u.name, f.name"));
     q.bindValue(QStringLiteral(":blank"), needle.trimmed().isEmpty() ? 1 : 0);
     q.bindValue(QStringLiteral(":needle"), "%" + needle.trimmed() + "%");
     q.exec();
@@ -836,11 +843,12 @@ QSqlQuery DataBaseHandler::readAllOrders()
 
 QSqlQuery DataBaseHandler::getOrdersForRestaurant(int restaurantId)
 {
-    QSqlQuery &q = statement(
-        QStringLiteral("SELECT o.id, o.restaurant_id, o.status, o.total_price, o.created_at, "
-                       "o.scheduled_for, u.username "
-                       "FROM orders o JOIN users u ON o.customer_id = u.id "
-                       "WHERE o.restaurant_id = :r ORDER BY o.id DESC"));
+    QSqlQuery q(m_db);
+    q.setForwardOnly(true);
+    q.prepare(QStringLiteral("SELECT o.id, o.restaurant_id, o.status, o.total_price, o.created_at, "
+                             "o.scheduled_for, u.username "
+                             "FROM orders o JOIN users u ON o.customer_id = u.id "
+                             "WHERE o.restaurant_id = :r ORDER BY o.id DESC"));
     q.bindValue(QStringLiteral(":r"), restaurantId);
     q.exec();
     return q;
@@ -848,12 +856,13 @@ QSqlQuery DataBaseHandler::getOrdersForRestaurant(int restaurantId)
 
 QSqlQuery DataBaseHandler::getOrdersForCustomer(int customerId)
 {
-    QSqlQuery &q = statement(
-        QStringLiteral("SELECT o.id, o.restaurant_id, o.status, o.total_price, o.created_at, "
-                       "o.review_submitted, o.discount, o.coupon_code, o.payment_method, "
-                       "o.scheduled_for, u.name AS restaurant_name "
-                       "FROM orders o JOIN users u ON o.restaurant_id = u.id "
-                       "WHERE o.customer_id = :c ORDER BY o.id DESC"));
+    QSqlQuery q(m_db);
+    q.setForwardOnly(true);
+    q.prepare(QStringLiteral("SELECT o.id, o.restaurant_id, o.status, o.total_price, o.created_at, "
+                             "o.review_submitted, o.discount, o.coupon_code, o.payment_method, "
+                             "o.scheduled_for, u.name AS restaurant_name "
+                             "FROM orders o JOIN users u ON o.restaurant_id = u.id "
+                             "WHERE o.customer_id = :c ORDER BY o.id DESC"));
     q.bindValue(QStringLiteral(":c"), customerId);
     q.exec();
     return q;
@@ -887,6 +896,19 @@ QSqlQuery DataBaseHandler::getOrderItems(int orderId)
     q.prepare(QStringLiteral("SELECT food_id, food_name, quantity, price_per_item "
                              "FROM order_items WHERE order_id = :id ORDER BY id"));
     q.bindValue(QStringLiteral(":id"), orderId);
+    q.exec();
+    return q;
+}
+
+QSqlQuery DataBaseHandler::getOrderItemsForCustomer(int customerId)
+{
+    QSqlQuery q(m_db);
+    q.setForwardOnly(true);
+    q.prepare(QStringLiteral("SELECT oi.order_id, oi.food_id, oi.food_name, oi.quantity, "
+                             "oi.price_per_item FROM order_items oi "
+                             "JOIN orders o ON o.id = oi.order_id "
+                             "WHERE o.customer_id = :c ORDER BY oi.order_id, oi.id"));
+    q.bindValue(QStringLiteral(":c"), customerId);
     q.exec();
     return q;
 }
@@ -1415,7 +1437,9 @@ double DataBaseHandler::getWalletBalance(int userId)
 {
     QSqlQuery &q = statement(QStringLiteral("SELECT balance FROM users WHERE id = :id"));
     q.bindValue(QStringLiteral(":id"), userId);
-    return (q.exec() && q.next()) ? q.value(0).toDouble() : 0.0;
+    const double balance = (q.exec() && q.next()) ? q.value(0).toDouble() : 0.0;
+    q.finish(); // a stepped, unreset statement pins a WAL read snapshot
+    return balance;
 }
 
 bool DataBaseHandler::chargeWallet(int userId, double amount, const QString &note)
@@ -1489,7 +1513,9 @@ bool DataBaseHandler::payFromWallet(int userId, double amount, int orderId)
 
 QSqlQuery DataBaseHandler::getWalletTransactions(int userId)
 {
-    QSqlQuery &q = statement(
+    QSqlQuery q(m_db);
+    q.setForwardOnly(true);
+    q.prepare(
         QStringLiteral("SELECT amount, kind, note, order_id, created_at FROM wallet_transactions "
                        "WHERE user_id = :u ORDER BY id DESC LIMIT 20"));
     q.bindValue(QStringLiteral(":u"), userId);
@@ -1718,7 +1744,9 @@ bool DataBaseHandler::hasMealPlan(int restaurantId)
     QSqlQuery &q =
         statement(QStringLiteral("SELECT 1 FROM meal_plans WHERE restaurant_id = :r LIMIT 1"));
     q.bindValue(QStringLiteral(":r"), restaurantId);
-    return q.exec() && q.next();
+    const bool published = q.exec() && q.next();
+    q.finish();
+    return published;
 }
 
 QSet<int> DataBaseHandler::planFoodIds(int restaurantId, int weekday)
