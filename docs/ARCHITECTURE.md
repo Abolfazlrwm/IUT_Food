@@ -67,7 +67,9 @@ flowchart TB
 | `version.h` | `src/common` | The single release string; CMake parses it, every binary and the About dialog read it — one line to bump a release. |
 | `NetworkManager` | `src/client` | Singleton TCP client. Newline-delimited JSON, TLS option, session-token attachment, and a parking queue so panels can fire queries before the login round-trip finishes. Since v2.8 it also exposes the server-announced release. |
 | `Server` / `ConnectionHandler` | `src/server` | `QTcpServer` accepts; one handler per connection reads frames, rate-limits, enforces the session, dispatches commands and routes per-order notifications. Since v2.13 the routing is targeted: chat and order events travel only between the order's customer and its restaurant (server-wide pushes remain for `server_shutdown`). |
-| `SessionManager` | `src/server` | 256-bit random tokens, 30-minute sliding idle lifetime, role per session, logout revocation, store cap. |
+| `SessionManager` | `src/common` | 256-bit random tokens, 30-minute sliding idle lifetime, role per session, store cap; revocation on logout, per account (moderation, password change) and rename propagation (v2.18). |
+| `LoginThrottle` | `src/common` | Five-strikes account lockout shared by every connection; failures decay, the table is bounded and pruned every minute (v2.18). |
+| `PasswordPolicy` | `src/common` | The one rule for every new password (registration, `change_password`, the first-admin bootstrap) - v2.18. |
 | `RateLimiter` | `src/server` | Token bucket per connection; bursts shed with a `rate_limited` error before they reach the dispatch. |
 | `MetricsServer` | `src/server` | One-shot HTTP/1.0 responder on `--metrics-port`; the same counters the admin health tab reads. |
 | `BackupManager` / `AuditLog` / `Logger` | `src/server` | Rolling `VACUUM INTO` snapshots, JSONL security trail, size-rotated log file — all owned by the server event loop. |
@@ -83,10 +85,13 @@ flowchart TB
    when the login dialog's TLS switch was ticked.
 4. **Gate** — the server's `ConnectionHandler` reads a frame, applies
    the rate limiter and the 64 KiB cap, checks the session token and
-   its role, then dispatches. Ownership is checked server-side: a
+   its role, re-checks that the account behind the token is still
+   active (v2.18), then dispatches. Ownership is checked server-side: a
    client-sent `user_id` is never trusted.
 5. **Data** — `DataBaseHandler` runs a prepared statement; wallet moves
-   run inside a transaction (payment → order row, or nothing).
+   run inside a transaction (payment → order row, or nothing; since
+   v2.18 a cancellation refunds the payment and releases the coupon in
+   the same transaction as the status change).
 6. **Answer + push** — the reply goes back on the same socket;
    order events are additionally delivered to exactly the sessions
    involved (v2.13): `order_status_update_notification` and
@@ -102,10 +107,12 @@ flowchart TB
 | Boundary | Mechanism |
 |---|---|
 | Passwords at rest | salted PBKDF2-HMAC-SHA256 (RFC-vector-tested), transparent legacy migration |
-| Sessions | 256-bit tokens, sliding 30-min expiry, revocation on logout / disconnect |
-| Authorization | role per session + ownership checks in every command; admin commands gated separately |
+| Passwords in use | `change_password` (current password required, shared lockout, other devices signed out); policy for every new password; unknown usernames pay the same PBKDF2 cost as real ones (no timing oracle) - v2.18 |
+| Sessions | 256-bit tokens, sliding 30-min expiry; revoked on logout, on block/delete/disapproval and on a password change from another device (a disconnect alone does not revoke) |
+| Authorization | role per session + ownership checks in every command; admin commands gated separately; the account behind a token is re-checked on every request (v2.18) |
 | Transport | plaintext TCP for the trusted campus LAN, opt-in TLS 1.2/1.3 (`--tls-cert/--tls-key`), self-signed consent only for demos |
-| Abuse | per-connection token-bucket rate limiting, 64 KiB frame cap, login audit failures |
+| Abuse | per-connection token-bucket rate limiting, 64 KiB frame cap, bounded account lockout, login audit failures; the metrics listener caps request heads (8 KiB) and drops idle sockets (v2.18) |
+| Bootstrap | a fresh database gets the demo data unless the server runs with `--no-demo-data`; production creates its first admin from `IUT_FOOD_BOOTSTRAP_ADMIN_PASSWORD`; every start warns while `admin/admin123` still works (v2.18) |
 | Forensics | JSONL audit trail of logins, moderation, wallet moves and placed orders |
 | Ops | parameterised SQL only; canonical order-state machine; WAL + `synchronous=NORMAL` |
 
@@ -127,9 +134,10 @@ cache + server) never block each other.
   sanitizer leg) and `windows-release`.
 - `IUT-Food.pro` / `client.pro` / `server.pro` keep the qmake/Qt Creator
   path alive for students on course machines.
-- `scripts/smoke_test.py` (53 protocol checks), `tests/` (14 Qt Test
-  suites, 73 cases) and the Docker image healthcheck all verify the
-  same contract from three different directions — CI runs all of them
-  on every push.
+- `scripts/smoke_test.py` (116 protocol checks in plain mode with the
+  shutdown probe, 115 over TLS), `tests/` (22 Qt Test suites, 148 test
+  functions), `scripts/server_cli_test.py` (the server's command line,
+  run by ctest) and the Docker image healthcheck all verify the same
+  contract from different directions — CI runs all of them on every push.
 - `scripts/run_demo.sh` is the fastest loop: build-if-needed, seed,
   healthcheck-wait, launch — see [DEMO.md](DEMO.md).

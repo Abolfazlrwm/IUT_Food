@@ -84,6 +84,25 @@ Revokes the presented token immediately. Any later use of it answers
 ← {"type": "response", "command": "logout", "success": true}
 ```
 
+### `change_password` (v2.18)
+Changes the signed-in account's password.  The current password is
+always required, the new one must pass the shared password policy
+(8–128 characters, not the username, not a single repeated character,
+not one of the most common passwords), and a wrong current password
+counts toward the same five-strikes lockout as a failed `login`.
+```json
+→ {"command": "change_password", "token": "…",
+   "current_password": "123456", "new_password": "saffron-rice-42"}
+← {"type": "response", "command": "change_password", "success": true,
+   "other_sessions_revoked": 1}
+```
+On success every **other** session of the account is revoked and its
+open connections receive `session_revoked` (reason `password_changed`);
+the calling session stays signed in.  Refusals:
+`weak_password` (+ `reason`: `too_short`, `too_long`, `same_as_username`,
+`single_character`, `too_common`, and a Persian `message`),
+`wrong_password`, or `account_locked` (+ `retry_after_seconds`).
+
 ### Authorization model
 The server **never trusts client-sent ids**. `user_id` /
 `customer_id` / `restaurant_id` fields are cross-checked against the
@@ -95,11 +114,12 @@ session; ownership checks read the database.
 | any session | `get_restaurants`, `validate_coupon`, `get_meal_plan`, `logout` | valid token |
 | any session (scoped) | `get_menu_items_for_restaurant` | admins and customers read any menu; a restaurant session only its own |
 | any session (self) | `get_wallet_balance`, `get_wallet_transactions` | wallet identity is derived from the authenticated session; client-supplied `user_id` is ignored |
+| any session (self) | `change_password` (v2.18) | acts on the session's own account; the current password is required |
 | customer (self) | `get_my_orders`, `place_order`, `submit_review` | order ownership is derived from the authenticated session; client-supplied customer IDs are not authoritative |
 | customer (self) | `update_profile` | the requested `user_id` must match the authenticated session |
 | chat room / order party | `send_chat_message`, `notify_order_placed` | caller must be the order's customer or its restaurant; pushes travel only between those parties |
-| restaurant (own) | `add_menu_item`, `update_menu_item`, `delete_menu_item`, `get_orders_for_restaurant`, `set_meal_plan` | order-list scope is derived from the session; menu and meal-plan mutations verify restaurant ownership |
-| restaurant + customer | `update_order_status` | restaurants: pending→confirmed/cancelled, confirmed→shipped; customers: pending→cancelled or shipped→delivered; admins may set any valid state |
+| restaurant (own) | `add_menu_item`, `update_menu_item`, `delete_menu_item`, `get_orders_for_restaurant`, `set_meal_plan` | order-list scope is derived from the session; menu and meal-plan mutations verify the restaurant role and ownership |
+| restaurant + customer | `update_order_status` | restaurants: pending→confirmed/cancelled, confirmed→shipped; customers: pending→cancelled or shipped→delivered; admins may set any valid state except that `cancelled` is terminal and `delivered` can only become `cancelled` (v2.18) |
 | payment provider only | wallet credit | top-ups require a verified payment-provider callback; the public `charge_wallet` command is rejected |
 | admin only | `get_users`, `block_user`, `unblock_user`, `delete_user`, `approve_restaurant`, `disapprove_restaurant`, `get_orders`, `get_reviews`, `get_coupons`, `create_coupon`, `toggle_coupon`, `get_server_stats`, `get_audit_log` | session role must be `admin` |
 
@@ -114,6 +134,24 @@ Failures answer `unauthorized` (no/invalid/expired token) or
 
 Sessions live in server memory (never persisted); a server restart
 simply means the clients log in again.
+
+**Account state is re-checked on every request (v2.18).**  A token is
+only honoured while its account still exists, is not blocked and (for a
+restaurant) is approved — the rule `login` applies.  Otherwise the reply
+is `account_inactive` and the token is revoked on the spot:
+```json
+← {"type": "response", "command": "get_my_orders", "success": false,
+   "error": "account_inactive",
+   "message": "This account has been blocked, removed or is awaiting approval."}
+```
+When an admin blocks, deletes or disapproves an account (or the account
+changes its password from another device), the server additionally
+tells that account's open connections why and closes them:
+```json
+⟳ {"type": "session_revoked", "reason": "block_user"}
+```
+`reason` is the moderation command (`block_user`, `delete_user`,
+`disapprove_restaurant`) or `password_changed`.
 
 ### `get_server_stats` (admin)
 Operational counters, useful with the benchmark harness:
@@ -357,6 +395,28 @@ Invalid status values are rejected by the database layer.  The status-
 change push is private (v2.13): it reaches the order's customer and its
 restaurant only — other connected sessions see nothing.
 
+**Cancellation settles the order (v2.18).**  Moving an order to
+`cancelled` (the restaurant rejecting it, the customer cancelling it
+while pending, or an admin refunding it) runs in one database
+transaction with:
+
+- a **wallet refund** of exactly what the order debited and has not
+  already returned (computed from the order's own wallet ledger, so a
+  repeated or mirrored cancellation never pays twice), recorded as a
+  `refund` entry in `get_wallet_transactions`;
+- the **coupon use released** (`used_count − 1`), so a limited code is
+  not burnt by an order that never happened.
+
+The reply and the push carry the credited amount when there was one:
+```json
+← {"type": "response", "command": "update_order_status", "success": true,
+   "refunded": 162000}
+⟳ {"type": "order_status_update_notification",
+   "data": {"order_id": 6, "new_status": "cancelled", "refunded": 162000}}
+```
+`cancelled` is terminal for every role; trying to leave it answers
+`invalid_status_transition`.
+
 ### Conformance
 
 This document is **enforced, not just written**: `scripts/smoke_test.py`
@@ -384,6 +444,8 @@ command therefore requires a real order and a party of that order:
 - the `sender` field of the request is ignored: the server names the
   speaker on the wire from the authenticated session, so a spoofed
   name never reaches the other side.
+- the text is trimmed and must be 1–1000 characters (v2.18) —
+  `success: false` + `"error": "invalid_message"` otherwise.
 
 The reply is `{"success": true}`; the message itself travels as a push
 to the room's other sessions (every window of both parties, not the
@@ -433,6 +495,12 @@ the server resolves `restaurant_id` / `customer_id` from the order.
 
 ← {"type": "response", "command": "update_profile", "success": true}
 ```
+`data.username` is the **login name**.  Since v2.18 it must be 3–32
+characters with no blanks, control or invisible formatting characters
+(`invalid_profile` otherwise), the address is capped at 300 characters,
+and a rename is reflected by the account's live sessions (audit lines
+and server-stamped chat senders use the new name).
+
 ### `get_users`
 ```json
 → {"command": "get_users"}
@@ -447,6 +515,12 @@ the server resolves `restaurant_id` / `customer_id` from the order.
 → {"command": "block_user", "user_id": 2}
 ← {"type": "response", "command": "block_user", "success": true}
 ```
+Since v2.18: `success` is `false` for an id that does not exist; an admin
+cannot block, delete or disapprove their own account (`forbidden`); and a
+successful block, delete or disapproval revokes the target's sessions
+and closes its connections with a `session_revoked` push (§1).
+`delete_user` cascades through the account's orders, reviews, menu and
+wallet history and cannot be undone — the admin console asks first.
 
 ### `approve_restaurant` / `disapprove_restaurant`
 Toggles `is_approved` on a `role = 'restaurant'` account; unapproved
@@ -469,7 +543,8 @@ SQL, so concurrent payments can never overdraw a wallet.
 
 ### `get_wallet_transactions`
 Returns the authenticated user's recent wallet entries (amount, kind,
-order ID and timestamp).
+order ID and timestamp).  `kind` is `topup`, `payment` or — since
+v2.18 — `refund` (credited back when a wallet-paid order is cancelled).
 
 ### `charge_wallet` and `pay_from_wallet`
 Both standalone mutation commands are rejected. Wallet debits happen only
@@ -482,6 +557,10 @@ so the client-side top-up control is disabled.
 Coupon kinds: `"percent"` (value = percent, ≤ 100) and `"amount"`
 (value = تومان). Constraints enforced by the server: `min_order`,
 `max_uses` (`0` = unlimited), `expires_at` (`""` = never), `is_active`.
+Since v2.18 `create_coupon` refuses a negative `min_order` or `max_uses`
+and codes over 64 characters, and `expires_at` must be `""`,
+`"yyyy-MM-dd"` (valid through 23:59:59 of that day) or
+`"yyyy-MM-dd HH:mm:ss"`; it is stored in the full form.
 
 ### `create_coupon` (admin)
 ```json
@@ -537,6 +616,12 @@ Authentication/authorization failures (v2.2) answer with
 | `off_plan` (v2.12) | dish not on that day's meal plan | scheduled order for a weekday the kitchen does not serve the dish |
 | `order_not_found` (v2.13) | the order row does not exist | `notify_order_placed` / `send_chat_message` with a bogus `order_id` |
 | `empty_query` (v2.14) | nothing typed to look for | `search_foods` with a blank or whitespace-only `query` |
+| `invalid_status_transition` | not allowed by the lifecycle | skipping a step, or leaving the terminal `cancelled` state |
+| `account_inactive` (v2.18) | the token's account may no longer act | blocked, deleted or disapproved after the token was issued; the token is revoked |
+| `weak_password` (v2.18) | new password fails the policy | `change_password`; `reason` names the rule |
+| `wrong_password` (v2.18) | current password does not match | `change_password`; counts toward the login lockout |
+| `invalid_profile` (v2.18) | login name or address rejected | `update_profile` outside the username rules |
+| `invalid_message` (v2.18) | chat text empty or too long | `send_chat_message` outside 1–1000 characters |
 
 ## 10. Connection guards (v2.1)
 
@@ -558,7 +643,9 @@ The server protects itself per TCP connection:
   (30 000 iterations) on the server; clients should treat login as a slow-path
   command (~30 ms) and keep other requests on the fast path. Passwords created
   before v2.1 are migrated from unsalted SHA-256 to PBKDF2 automatically on the
-  first successful login.
+  first successful login.  Since v2.18 a login for an unknown, blocked or
+  unapproved username pays the same derivation, so response timing no longer
+  reveals which accounts exist.
 
 ## 11. Session guards (v2.2)
 
@@ -576,6 +663,12 @@ The server protects itself per TCP connection:
 - **Identity stamping** — pushed `new_order_notification`s carry the
   username bound to the session, so restaurant dashboards cannot be fed a
   spoofed customer name.
+- **Revocation (v2.18)** — besides `logout`, a session ends when its account
+  is blocked, deleted or disapproved, or when the account changes its password
+  from another device (§1).  A disconnect alone does not revoke a token.
+- **Lockout bookkeeping (v2.18)** — failed-login counters decay after the
+  ten-minute window, and the table is bounded (10 000 usernames, pruned every
+  minute) without ever evicting a running lock.
 
 ## 12. Transport security — TLS (v2.3)
 

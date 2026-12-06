@@ -95,6 +95,21 @@ restaurant's weekly meal plan — the campus suites' signature idea: a dish the
 kitchen does not serve that weekday is refused with the day's Persian name, and
 the plan itself is published and read inside the app.
 
+**Cancellations that give the money back.** Since v2.18 a kitchen can reject a
+pending order and a customer can cancel one that has not been accepted yet,
+both behind a confirmation. The cancellation settles the order in the same
+database transaction: a wallet payment is refunded (exactly what was debited,
+never twice — it is computed from the order's own ledger), the coupon use is
+released, the refund shows up in the wallet history, and both parties are told
+the amount. `cancelled` is terminal, so refunded money can never be "un-refunded".
+
+**Accounts you can actually secure.** Since v2.18 every role can change its
+password (Settings → تغییر رمز عبور): the server requires the current password,
+applies one shared policy to every new password, counts wrong attempts toward the
+login lockout and signs the account's other devices out. Blocking, deleting or
+disapproving an account ends its live sessions immediately, and the server warns
+at every start while the published demo admin password still works.
+
 **Push notifications that make a sound.** Since v2.15 the client stops being
 silent about the events it already receives: the kitchen's dashboard — which
 used to drop the server's validated `new_order_notification` push on the
@@ -350,8 +365,27 @@ iut-food-server --tls-cert certs/server.crt --tls-key certs/server.key # TLS mod
 iut-food-server --log-file logs/server.log --log-level info # rotating logs
 iut-food-server --backup-dir backups --backup-interval 60 # snapshots
 iut-food-server --audit-file audit/audit.jsonl # audit trail
-iut-food-server --no-demo-data # production start
+IUT_FOOD_BOOTSTRAP_ADMIN_PASSWORD='…' iut-food-server --no-demo-data # production start
 ```
+
+**Production start (v2.18).** A fresh database is seeded with the demo
+accounts above — `admin/admin123` included — unless the server runs with
+`--no-demo-data`. On such an empty database the first admin is created from
+the environment: `IUT_FOOD_BOOTSTRAP_ADMIN_PASSWORD` (and optionally
+`IUT_FOOD_BOOTSTRAP_ADMIN_USER`, default `admin`). The variable is only used
+while the database has no admin at all, and a password that fails the policy
+(8+ characters, not the username, not a common password) stops the server
+with an explanation. Every start that still finds `admin/admin123` working
+logs a security warning. In Docker:
+
+```bash
+docker run -d -p 1234:1234 -v iut-food-data:/data \
+  -e IUT_FOOD_BOOTSTRAP_ADMIN_PASSWORD='choose-a-long-one' \
+  ghcr.io/abolfazlrwm/iut-food-server:latest \
+  --port 1234 --db /data/iut_food.db --no-demo-data --tls-cert … --tls-key …
+```
+
+See [SECURITY.md](SECURITY.md#deployment-checklist) for the full checklist.
 
 TLS demo in one line: `sh scripts/generate_certs.sh` creates a self-signed
 localhost certificate, the server then accepts encrypted connections on the
@@ -392,7 +426,7 @@ driven by the `--healthcheck` probe (a `ping` round trip), so
 
 ## Tests
 
-### Unit tests — seventeen Qt Test suites
+### Unit tests — 22 Qt Test suites, 148 test functions
 
 The business rules are covered by Qt Test suites that run against a scratch SQLite
 database (and one suite against the official RFC vectors):
@@ -401,21 +435,28 @@ database (and one suite against the official RFC vectors):
 |---|---|
 | `passwordhasher_tests` | PBKDF2-HMAC-SHA256 against the **official RFC vectors**, salt uniqueness, tampering rejection |
 | `ratelimiter_tests` | token-bucket burst, refill, cap and flood shedding |
-| `loginthrottle_tests` | five-failure lockout, cooldown expiry, per-account isolation, no lock extension under flood |
-| `session_tests` | 256-bit token minting, sliding expiry, logout revocation, sweeping, store cap |
+| `loginthrottle_tests` | five-failure lockout, cooldown expiry, per-account isolation, no lock extension under flood; failure decay, bounded table, a flood cannot evict a running lock |
+| `session_tests` | 256-bit token minting, sliding expiry, logout revocation, sweeping, store cap, per-account revocation and rename |
 | `wallet_tests` | atomic payment, overdraw rejection, transaction audit log |
 | `coupon_tests` | percent/amount math, min-order, expiry, usage limits |
-| `orders_tests` | canonical status machine, item snapshots, cancel path, reservation rules + scheduled-order round trip |
+| `orders_tests` | canonical status machine, item snapshots, cancel path, reservation rules + scheduled-order round trip, the batched history query + its index |
+| `refund_tests` | cancellation refunds exactly what was paid, exactly once; cash moves nothing; the coupon use is released; `cancelled` is terminal |
 | `mealplan_tests` | Saturday-based weekday mapping, plan replacement, per-day lookup, malformed-plan rejection, cascade cleanup |
-| `users_tests` | registration/login, blocking, transparent legacy-hash migration |
+| `users_tests` | registration/login, blocking, transparent legacy-hash migration, account state, password change, login timing parity for unknown users |
+| `validation_tests` | menu/coupon/profile input rules, coupon expiry normalization, reservation time zones, the password policy |
 | `tls_tests` | TLS handshake against the bundled certificate, encrypted login/wallet round-trip, a chat room round-trip over TLS, plain-text clients rejected |
 | `logger_tests` | level filtering, size-based rotation generations, stderr-only fallback, level parser |
 | `backup_tests` | snapshot validity over a second connection, retention pruning, disabled and missing-source modes, failure-path connection hygiene |
 | `audit_tests` | JSONL record shape, rotation generations, disabled mode |
-| `metrics_tests` | Prometheus text format shape, live gauges, real HTTP 200/404/405 round trips |
+| `metrics_tests` | Prometheus text format shape, live gauges, real HTTP 200/404/405/431 round trips, abandoned-request cleanup, idle timeout |
 | `csv_tests` | RFC 4180 quoting, CRLF rows, UTF-8 BOM (and the Qt BOM-decoder gotcha), Persian text |
 | `handshake_tests` | ping/pong with version, login version fields, outdated-client warning (real server) |
-| `chatroom_tests` | per-order chat rooms against a real server: outsiders refused and hearing nothing, server-stamped sender names, validated + targeted order announcements, private status pushes |
+| `chatroom_tests` | per-order chat rooms against a real server: outsiders refused and hearing nothing, server-stamped sender names, validated + targeted order announcements, private status pushes, message length rules |
+| `accountsecurity_tests` | against a real server: moderation revokes live sessions and closes connections, out-of-band blocks bite on the next request, no self-moderation, profile rename rules, password change signs other devices out |
+
+`server_cli_tests` (ctest, needs Python 3) drives the real server binary through its
+command line: port validation, `--no-demo-data`, the first-admin bootstrap and the
+demo-credential warning.
 
 ```bash
 ctest --test-dir build --output-on-failure
@@ -423,12 +464,13 @@ ctest --test-dir build --output-on-failure
 ctest --preset linux-release
 ```
 
-### End-to-end smoke test — 120 protocol checks, every wire command
+### End-to-end smoke test — 116 protocol checks, every wire command
 
 `scripts/smoke_test.py` speaks the wire protocol against a running server and exercises
-**all 35 server commands** — login and session tokens, filters, menu, ordering, the weekly
+**all 36 server commands** — login and session tokens, filters, menu, ordering, the weekly
 plan, status pushes, the per-order chat rooms, reviews, wallet, coupons and user
-administration — **plus a dedicated security section**: unauthenticated/forged tokens,
+administration, cancellation refunds and password changes — **plus a dedicated security
+section**: unauthenticated/forged tokens, revoked sessions of blocked accounts,
 foreign wallets and profiles, the admin role matrix, server stats and logout revocation,
 connection-flood and oversize-frame guards. When the server runs with `--audit-file`,
 the suite also asserts the audit trail itself: real records arrive newest-first, this
@@ -445,15 +487,15 @@ python3 scripts/smoke_test.py
 python3 scripts/smoke_test.py --tls
 ```
 
-### Test coverage — 87% of the server and data layer
+### Test coverage — 85% of the server and data layer
 
 `gcovr` measures `src/common` + `src/server` under a Release build with
 `--coverage`, and the measurement deliberately includes the wire paths:
-the 19 Qt Test suites run first, then the full 120-check smoke suite
-speaks TCP *and* TLS to the instrumented server, so the connection
-handler counts what the network actually exercises (96% of
-`connectionhandler.cpp`; `databasehandler.cpp` 77%; total **87%** line
-coverage, 1885 of 2166 lines).  Release, not Debug: the Debug build
+the 22 Qt Test suites and the command-line suite run first, then the full
+smoke suite speaks TCP *and* TLS to the instrumented server, so the
+connection handler counts what the network actually exercises (89% of
+`connectionhandler.cpp`; `databasehandler.cpp` 79%; total **85%** line
+coverage, 2517 of 2939 lines, as measured by CI for v2.18).  Release, not Debug: the Debug build
 asserts mid-shutdown, which would lose the counters of exactly the
 graceful-goodbye path the probe measures.
 
@@ -526,10 +568,12 @@ IUT-Food/
 ├── scripts/
 │ ├── run_demo.sh # one-command demo: build + seed + server + client
 │ ├── smoke_test.py # end-to-end protocol test
+│ ├── server_cli_test.py # the server's command line (run by ctest)
 │ ├── benchmark.py # latency / throughput harness
+│ ├── bench_order_history.py # focused get_my_orders latency probe
 │ ├── screenshot_driver.cpp # offscreen capture driver for the docs
 │ └── convert_screenshots.py # PNG → WebP for the gallery
-├── tests/ # seventeen Qt Test suites (run with ctest)
+├── tests/ # 22 Qt Test suites (run with ctest)
 ├── Dockerfile # two-stage server image (+ docker-compose.yml)
 ├── CMakePresets.json # linux-release / linux-debug / linux-asan / windows-release
 ├── .clang-format # style + tidy baseline
@@ -545,7 +589,7 @@ IUT-Food/
 - [x] TLS transport for remote deployments (v2.3)
 - [x] Rotating file logger, graceful shutdown, WAL-based database tuning (v2.4)
 - [x] Rolling SQLite backups and a JSONL audit trail (v2.5)
-- [x] Live server-health tab, `--no-demo-data`, CMake presets (v2.6)
+- [x] Live server-health tab, CMake presets (v2.6; `--no-demo-data` was documented here but only implemented in v2.18)
 - [x] Prometheus /metrics endpoint and the Docker HEALTHCHECK (v2.7)
 - [x] One-command demo and the desktop UX polish (v2.8)
 - [x] Windows zip, Linux tarball + deb, macOS DMG and Android APK from one tag (v2.9)
@@ -554,6 +598,7 @@ IUT-Food/
 - [x] Weekly meal plans the reservations aim at (v2.12)
 - [x] Per-order chat rooms and targeted order notifications (v2.13)
 - [x] The Android emulator E2E: the client boots, renders and logs the admin in on a real device in CI (v2.17)
+- [x] Production hardening: session revocation, password change, cancellation refunds, `--no-demo-data` + admin bootstrap, bounded throttles (v2.18)
 - [ ] WebSocket transport option
 - [ ] Telegram bot for order notifications
 
