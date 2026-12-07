@@ -3,6 +3,14 @@
 All notable changes to IUT-Food are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly loosely).
 
+## [Unreleased]
+
+- Verify rolling SQLite backups before publishing them. Interrupted or invalid
+  copies never rotate out the last good generation. Retention excludes links,
+  the source database and hand-named files, and understands older naming formats.
+- Add `iut-food-server --verify-backup FILE` for a read-only, offline check of a
+  standalone snapshot. Reject invalid retention and interval values at startup.
+
 ## [2.19.0] - 2026-12-07
 
 ### Checkout
