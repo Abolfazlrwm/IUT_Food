@@ -18,10 +18,20 @@ on:
   workflow_dispatch: {}   # manual re-run of failed artifact jobs
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  verify-tag:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Require a version tag matching the checked-out sources
+        run: |
+          test "$GITHUB_REF_TYPE" = tag
+          python3 scripts/check_version_consistency.py --tag "$GITHUB_REF_NAME"
+
   windows-portable:
+    needs: verify-tag
     name: Portable Windows build
     runs-on: windows-2022
     steps:
@@ -114,19 +124,20 @@ jobs:
           mv dist "$STAGE"
           find "$STAGE" -type f -print0 | sort -z | xargs -0 sha256sum > checksums-windows.txt
           7z a "$STAGE.zip" "$STAGE"
+          sha256sum "$STAGE.zip" >> checksums-windows.txt
           mv checksums-windows.txt "$STAGE-checksums.txt"
 
-      - name: Upload to the release
-        shell: bash
-        run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
-            gh release create "$GITHUB_REF_NAME" --title "IUT-Food $GITHUB_REF_NAME" \
-              --notes "Automated release artifacts (notes are maintained in the repository docs)."
-          gh release upload "$GITHUB_REF_NAME" *.zip *-checksums.txt --clobber
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Stage windows release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-windows
+          if-no-files-found: error
+          path: |
+            IUT-Food-*-windows-x64.zip
+            IUT-Food-*-windows-x64-checksums.txt
 
   linux-portable:
+    needs: verify-tag
     name: Linux tarball + deb
     runs-on: ubuntu-24.04
     steps:
@@ -207,9 +218,9 @@ jobs:
 
             Or run the server with no host Qt at all via Docker:
 
-                docker pull ghcr.io/abolfazlrwm/iut-food-server:${VERSION}
+                docker pull ghcr.io/abolfazlrwm/iut-food-server:${GITHUB_REF_NAME}
                 docker run -d -p 1234:1234 -v iut-food-data:/data \\
-                  ghcr.io/abolfazlrwm/iut-food-server:${VERSION}
+                  ghcr.io/abolfazlrwm/iut-food-server:${GITHUB_REF_NAME}
 
           DESKTOP MENU ENTRY (optional)
             cd desktop && ./install-desktop.sh
@@ -219,17 +230,20 @@ jobs:
             sha256sum "iut-food_${VERSION}_amd64.deb"
           } > "$STAGE-checksums.txt"
           tar czf "$STAGE.tar.gz" "$STAGE"
+          sha256sum "$STAGE.tar.gz" >> "$STAGE-checksums.txt"
 
-      - name: Upload to the release
-        run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
-            gh release create "$GITHUB_REF_NAME" --title "IUT-Food $GITHUB_REF_NAME" \
-              --notes "Automated release artifacts (notes are maintained in the repository docs)."
-          gh release upload "$GITHUB_REF_NAME" *.tar.gz *.deb *-checksums.txt --clobber
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Stage linux release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-linux
+          if-no-files-found: error
+          path: |
+            IUT-Food-*-linux-x64.tar.gz
+            iut-food_*_amd64.deb
+            IUT-Food-*-linux-x64-checksums.txt
 
   macos-dmg:
+    needs: verify-tag
     name: macOS DMG (client)
     # macos-14 jobs were cancelled at provisioning time on this repo;
     # macos-15 is the currently served macOS ARM64 image.
@@ -258,16 +272,17 @@ jobs:
           mv build/iut-food-client.dmg "IUT-Food-${VERSION}-macos.dmg"
           shasum -a 256 "IUT-Food-${VERSION}-macos.dmg" > "IUT-Food-${VERSION}-macos-checksums.txt"
 
-      - name: Upload to the release
-        run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
-            gh release create "$GITHUB_REF_NAME" --title "IUT-Food $GITHUB_REF_NAME" \
-              --notes "Automated release artifacts (notes are maintained in the repository docs)."
-          gh release upload "$GITHUB_REF_NAME" *.dmg *-macos-checksums.txt --clobber
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Stage macos release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-macos
+          if-no-files-found: error
+          path: |
+            IUT-Food-*-macos.dmg
+            IUT-Food-*-macos-checksums.txt
 
   android-apk:
+    needs: verify-tag
     name: Android APK (arm64)
     runs-on: ubuntu-24.04
     # Job-level so the signing step's `if` can see it (secrets are not
@@ -387,11 +402,48 @@ jobs:
           # The checksum file must describe the signed artifact.
           sha256sum "$OUT" > "IUT-Food-${VERSION}-android-checksums.txt"
 
-      - name: Upload to the release
+      - name: Stage android release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-android
+          if-no-files-found: error
+          path: |
+            IUT-Food-*-android-arm64.apk
+            IUT-Food-*-android-checksums.txt
+
+  assemble-draft:
+    name: Verify packages and create an unpublished release
+    needs: [windows-portable, linux-portable, macos-dmg, android-apk]
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Collect the four build results
         run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
-            gh release create "$GITHUB_REF_NAME" --title "IUT-Food $GITHUB_REF_NAME" \
-              --notes "Automated release artifacts (notes are maintained in the repository docs)."
-          gh release upload "$GITHUB_REF_NAME" *.apk *-android-checksums.txt --clobber
-        env:
-          GH_TOKEN: ${{ github.token }}
+          for platform in windows linux macos android; do
+            gh run download "$GITHUB_RUN_ID" -n "release-$platform" -D packages
+          done
+      - name: Verify every distributable against its build job's checksum
+        working-directory: packages
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          prefix=IUT-Food-$version
+          verify() {
+            local file=$1 manifest=$2 expected
+            expected=$(awk -v name="$file" '{sub(/^\*/, "", $2); if ($2 == name) print $1}' "$manifest")
+            test -n "$expected"
+            printf '%s  %s\n' "$expected" "$file" | sha256sum --check --strict
+          }
+          verify "$prefix-windows-x64.zip" "$prefix-windows-x64-checksums.txt"
+          verify "$prefix-linux-x64.tar.gz" "$prefix-linux-x64-checksums.txt"
+          verify "iut-food_${version}_amd64.deb" "$prefix-linux-x64-checksums.txt"
+          verify "$prefix-macos.dmg" "$prefix-macos-checksums.txt"
+          verify "$prefix-android-arm64.apk" "$prefix-android-checksums.txt"
+      - name: Stage release for maintainer review
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
+            --title "IUT-Food $GITHUB_REF_NAME" --generate-notes packages/*
