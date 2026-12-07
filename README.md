@@ -95,6 +95,12 @@ restaurant's weekly meal plan — the campus suites' signature idea: a dish the
 kitchen does not serve that weekday is refused with the day's Persian name, and
 the plan itself is published and read inside the app.
 
+**Pay no more than the receipt.** Since 2.19, checkout compares the price you
+confirmed with the server's current total before writing the order. A price
+increase asks you to review the cart again; a lower price is charged as usual.
+A coupon covering the entire meal now produces a zero-total receipt, not an
+error or a wallet debit. Update the **server first** to enable the price limit.
+
 **Cancellations that give the money back.** Since v2.18 a kitchen can reject a
 pending order and a customer can cancel one that has not been accepted yet,
 both behind a confirmation. The cancellation settles the order in the same
@@ -269,9 +275,9 @@ Open `IUT-Food.pro` in Qt Creator *Configure Project* build & run. It builds bot
 Pull the image CI already builds, healthchecks and publishes:
 
 ```bash
-docker pull ghcr.io/abolfazlrwm/iut-food-server:v2.17.0 # or :latest
+docker pull ghcr.io/abolfazlrwm/iut-food-server:v2.19.0 # or :latest
 docker run -d -p 1234:1234 -v iut-food-data:/data \
-  ghcr.io/abolfazlrwm/iut-food-server:v2.17.0
+  ghcr.io/abolfazlrwm/iut-food-server:v2.19.0
 ```
 
 Or build it yourself from these sources:
@@ -298,7 +304,7 @@ architectures' config blobs against the expected version label, and
 confirms the entrypoint runs the server on port 1234 and exposes it:
 
 ```bash
-python3 scripts/verify_image.py v2.17.0 v2.17.0
+python3 scripts/verify_image.py v2.19.0 v2.19.0
 ```
 
 ### Option D — ready-made builds (Windows, Linux, macOS, Android)
@@ -426,7 +432,7 @@ driven by the `--healthcheck` probe (a `ping` round trip), so
 
 ## Tests
 
-### Unit tests — 22 Qt Test suites, 148 test functions
+### Unit tests — Qt Test suites
 
 The business rules are covered by Qt Test suites that run against a scratch SQLite
 database (and one suite against the official RFC vectors):
@@ -440,6 +446,7 @@ database (and one suite against the official RFC vectors):
 | `wallet_tests` | atomic payment, overdraw rejection, transaction audit log |
 | `coupon_tests` | percent/amount math, min-order, expiry, usage limits |
 | `orders_tests` | canonical status machine, item snapshots, cancel path, reservation rules + scheduled-order round trip, the batched history query + its index |
+| `checkoutpreview_tests` | checkout controls during coupon preview, delayed replies and disconnection (real widgets, offscreen) |
 | `refund_tests` | cancellation refunds exactly what was paid, exactly once; cash moves nothing; the coupon use is released; `cancelled` is terminal |
 | `mealplan_tests` | Saturday-based weekday mapping, plan replacement, per-day lookup, malformed-plan rejection, cascade cleanup |
 | `users_tests` | registration/login, blocking, transparent legacy-hash migration, account state, password change, login timing parity for unknown users |
@@ -464,7 +471,7 @@ ctest --test-dir build --output-on-failure
 ctest --preset linux-release
 ```
 
-### End-to-end smoke test — 116 protocol checks, every wire command
+### End-to-end smoke test — wire protocol and checkout regressions
 
 `scripts/smoke_test.py` speaks the wire protocol against a running server and exercises
 **all 36 server commands** — login and session tokens, filters, menu, ordering, the weekly
@@ -491,7 +498,7 @@ python3 scripts/smoke_test.py --tls
 
 `gcovr` measures `src/common` + `src/server` under a Release build with
 `--coverage`, and the measurement deliberately includes the wire paths:
-the 22 Qt Test suites and the command-line suite run first, then the full
+the Qt Test suites and the command-line suite run first, then the full
 smoke suite speaks TCP *and* TLS to the instrumented server, so the
 connection handler counts what the network actually exercises (89% of
 `connectionhandler.cpp`; `databasehandler.cpp` 79%; total **85%** line
@@ -573,7 +580,7 @@ IUT-Food/
 │ ├── bench_order_history.py # focused get_my_orders latency probe
 │ ├── screenshot_driver.cpp # offscreen capture driver for the docs
 │ └── convert_screenshots.py # PNG → WebP for the gallery
-├── tests/ # 22 Qt Test suites (run with ctest)
+├── tests/ # Qt Test suites (run with ctest)
 ├── Dockerfile # two-stage server image (+ docker-compose.yml)
 ├── CMakePresets.json # linux-release / linux-debug / linux-asan / windows-release
 ├── .clang-format # style + tidy baseline
