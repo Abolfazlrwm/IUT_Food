@@ -17,6 +17,8 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QStyle>
+#include <QTimer>
+#include <QUuid>
 
 namespace {
 
@@ -120,6 +122,7 @@ CheckoutDialog::CheckoutDialog(ShoppingCart *cart, int userId, DataBaseHandler *
     // ---- live server answers ----------------------------------------------
     NetworkManager &net = NetworkManager::instance();
     connect(&net, &NetworkManager::jsonReceived, this, &CheckoutDialog::onServerJson);
+    connect(&net, &NetworkManager::disconnected, this, &CheckoutDialog::interruptPreview);
     if (net.isConnected() && net.hasSession() && m_userId > 0)
         net.sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("get_wallet_balance")},
                                  {QStringLiteral("user_id"), m_userId}});
@@ -191,8 +194,22 @@ void CheckoutDialog::clearCoupon()
     refreshTotals();
 }
 
+void CheckoutDialog::interruptPreview()
+{
+    if (!m_couponPending)
+        return;
+    const QString code = m_couponCode;
+    clearCoupon();
+    ui->couponEdit->setText(code);
+    setCouponState(
+        QStringLiteral("پاسخ بررسی کد دریافت نشد؛ تخفیفی اعمال نشده است. دوباره تلاش کنید."),
+        false);
+}
+
 void CheckoutDialog::onApplyCoupon()
 {
+    if (m_couponPending)
+        return;
     // Second click on an applied code removes it.
     if (!m_couponCode.isEmpty() && !m_couponPending) {
         clearCoupon();
@@ -218,11 +235,19 @@ void CheckoutDialog::onApplyCoupon()
         // Read-only preview; the order transaction re-validates and
         // consumes the code atomically.
         m_couponPending = true;
+        m_previewId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const QString previewId = m_previewId;
+        QTimer::singleShot(10000, this, [this, previewId] {
+            if (m_previewId == previewId)
+                interruptPreview();
+        });
+        refreshTotals();
         ui->couponEdit->setEnabled(false);
         ui->applyCouponButton->setEnabled(false);
         setCouponState(QStringLiteral("در حال بررسی کد…"), true);
         net.sendJson(QJsonObject{{QStringLiteral("command"), QStringLiteral("validate_coupon")},
                                  {QStringLiteral("code"), m_couponCode},
+                                 {QStringLiteral("preview_id"), previewId},
                                  {QStringLiteral("total"), m_baseTotal}});
         return;
     }
@@ -262,6 +287,9 @@ void CheckoutDialog::onServerJson(const QJsonObject &message)
     if (command != QLatin1String("validate_coupon") || !m_couponPending)
         return;
 
+    if (NetworkManager::instance().supportsCheckoutCeiling() &&
+        message.value(QLatin1String("preview_id")).toString() != m_previewId)
+        return;
     m_couponPending = false;
     ui->applyCouponButton->setEnabled(true);
     const QString serverMessage = message.value(QLatin1String("message")).toString().trimmed();
@@ -319,7 +347,9 @@ void CheckoutDialog::refreshTotals()
         // obviously failing case (known balance below the payable total)
         // and a coupon check still in flight.
         okButton->setEnabled(!(wallet && insufficient) && !m_couponPending);
-        okButton->setText(QStringLiteral("پرداخت %1").arg(UiFormat::price(payable)));
+        okButton->setText(payable == 0.0
+                              ? QStringLiteral("ثبت سفارش بدون پرداخت")
+                              : QStringLiteral("پرداخت %1").arg(UiFormat::price(payable)));
         okButton->setToolTip(QStringLiteral(
             "موجودی و کد تخفیف هنگام ثبت سفارش در سرور نهایی می‌شوند."));
     }

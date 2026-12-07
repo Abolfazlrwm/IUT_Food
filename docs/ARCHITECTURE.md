@@ -134,9 +134,9 @@ cache + server) never block each other.
   sanitizer leg) and `windows-release`.
 - `IUT-Food.pro` / `client.pro` / `server.pro` keep the qmake/Qt Creator
   path alive for students on course machines.
-- `scripts/smoke_test.py` (116 protocol checks in plain mode with the
-  shutdown probe, 115 over TLS), `tests/` (22 Qt Test suites, 148 test
-  functions), `scripts/server_cli_test.py` (the server's command line,
+- `scripts/smoke_test.py` (wire protocol in plain mode with a shutdown
+  probe, and over TLS), `tests/` (Qt Test suites, including the headless
+  checkout widget test), `scripts/server_cli_test.py` (the server's command line,
   run by ctest) and the Docker image healthcheck all verify the same
   contract from different directions — CI runs all of them on every push.
 - `scripts/run_demo.sh` is the fastest loop: build-if-needed, seed,

@@ -37,6 +37,7 @@ public:
                             QWidget *parent = nullptr);
     ~CheckoutDialog() override;
 
+    double finalTotal() const;
     QString couponCode() const { return m_couponCode; }
     int couponId() const { return m_couponId; }
     double discount() const { return m_discount; }
@@ -57,9 +58,9 @@ private slots:
     void onServerJson(const QJsonObject &message);
 
 private:
-    double finalTotal() const;
     void setCouponState(const QString &message, bool ok);
     void clearCoupon();
+    void interruptPreview();
 
     Ui::CheckoutDialog *ui;
     DataBaseHandler *m_dbHandler;
@@ -69,6 +70,7 @@ private:
     int m_couponId = -1;
     QString m_couponCode;
     bool m_couponPending = false;
+    QString m_previewId;
     double m_walletBalance = -1.0; //!< last known (server first, local cache otherwise)
     class QCheckBox *m_scheduleCheck = nullptr;
     class QDateTimeEdit *m_scheduleEdit = nullptr;

@@ -247,8 +247,8 @@ jobs:
             echo ""
             echo "**Line coverage: ${LINE}%** over \`src/common\` + \`src/server\`."
             echo ""
-            echo "Measured with Release + \`--coverage\`: the 19 Qt Test suites plus the"
-            echo "120-check wire-protocol suite (plain + TLS) against the instrumented"
+            echo "Measured with Release + \`--coverage\`: the registered test suites plus the"
+            echo "wire-protocol suite (plain + TLS) against the instrumented"
             echo "server, so the network paths count too.  Full report in the artifact."
           } >> "$GITHUB_STEP_SUMMARY"
 

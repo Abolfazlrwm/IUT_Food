@@ -201,6 +201,7 @@ void NetworkManager::onReadyRead()
         const QString command = obj.value(QLatin1String("command")).toString();
         if (command == QLatin1String("login") && type == QLatin1String("response")) {
             if (obj.value(QLatin1String("success")).toBool()) {
+                m_checkoutPriceGuard = obj.value(QLatin1String("checkout_price_guard")).toBool();
                 m_sessionToken = obj.value(QLatin1String("session_token")).toString();
                 flushQueue(); // release the requests parked before the session
             }

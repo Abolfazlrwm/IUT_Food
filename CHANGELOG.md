@@ -3,6 +3,24 @@
 All notable changes to IUT-Food are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) (admittedly loosely).
 
+## [2.19.0] - 2026-12-07
+
+### Checkout
+- The receipt is a spending limit. The client sends the reviewed payable total;
+  if current menu prices or discounts would increase it, the server refuses the
+  order without charging the wallet or consuming a coupon. A lower price stands.
+- A valid coupon can cover the whole meal. Checkout still records the items and
+  consumes the coupon, but writes no payment or refund for money that never moved.
+- Payment waits for the coupon preview. Delayed previews are matched to their
+  request on 2.19 servers; a timeout or disconnect restores the code for retry.
+- Older clients can still place ordinary paid orders. A new client asks before
+  submitting to a server that cannot guarantee the price on its receipt.
+
+### Release packaging
+- The tag must match the source version. All four platform builds finish before
+  a draft release is assembled. SHA-256 checks now cover the downloadable Windows
+  ZIP and Linux tarball themselves as well as the DEB, DMG and APK.
+
 ## [2.18.0] - 2026-12-06
 
 The storefront release: the customer side is rebuilt around the layout

@@ -4,7 +4,8 @@
 
 | Version | Support |
 |---|---|
-| 2.18.x | current — fixes and security patches |
+| 2.19.x | current — fixes and security patches |
+| 2.18.x | does not enforce a client-approved checkout total; upgrade the server and clients for that guarantee |
 | 2.17.x | security fixes only — upgrade: blocked accounts keep working sessions and cancelled wallet orders are not refunded before 2.18 |
 | ≤ 2.16.x | unsupported — upgrade; the pre-2.4 wire protocol is fine, but releases before 2.4 lack the tuned/audited data layer and releases before 2.2 have **no session authentication at all** |
 

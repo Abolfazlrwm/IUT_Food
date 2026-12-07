@@ -88,6 +88,55 @@ private slots:
         QVERIFY(DataBaseHandler::instance().chargeWallet(m_customer, 1'000'000.0));
     }
 
+    void reviewedPriceProtectsCheckout()
+    {
+        auto &db = DataBaseHandler::instance();
+        QMap<int, CartItem> cart;
+        cart[m_dish].quantity = 1;
+        QVERIFY(
+            db.createCoupon(QStringLiteral("COVER"), QStringLiteral("percent"), 100.0, 0.0, {}, 1));
+        QJsonObject order{{QStringLiteral("restaurant_id"), m_kitchen},
+                          {QStringLiteral("payment_method"), QStringLiteral("wallet")}};
+        int id = -1;
+        double total = -1;
+        QString error;
+        const auto submit = [&] {
+            return db.placeOrderAtomically(order, cart, m_customer, QStringLiteral("reviewed"), &id,
+                                           &total, &error);
+        };
+        const int before = countRows(QStringLiteral("SELECT COUNT(*) FROM orders"));
+        order[QStringLiteral("max_total")] = 199999;
+        QVERIFY(!submit());
+        QCOMPARE(error, QStringLiteral("price_changed"));
+        order[QStringLiteral("max_total")] = QStringLiteral("200000");
+        QVERIFY(!submit());
+        QCOMPARE(error, QStringLiteral("invalid_max_total"));
+        QCOMPARE(countRows(QStringLiteral("SELECT COUNT(*) FROM orders")), before);
+        QCOMPARE(db.getWalletBalance(m_customer), 1'000'000.0);
+
+        order[QStringLiteral("coupon_code")] = QStringLiteral("COVER");
+        order.remove(QStringLiteral("max_total"));
+        QVERIFY(!submit()); // clients predating zero-total receipts
+        QCOMPARE(couponUses(QStringLiteral("COVER")), 0);
+        order[QStringLiteral("max_total")] = 0;
+        QVERIFY(submit());
+        QCOMPARE(total, 0.0);
+        const int originalId = id;
+        QVERIFY(submit()); // retry must consume neither a second order nor a second coupon
+        QCOMPARE(id, originalId);
+        QCOMPARE(countRows(QStringLiteral("SELECT COUNT(*) FROM orders")), before + 1);
+        QCOMPARE(couponUses(QStringLiteral("COVER")), 1);
+        QCOMPARE(db.getWalletBalance(m_customer), 1'000'000.0);
+        double refunded = -1;
+        QVERIFY(db.updateOrderStatus(id, QString(OrderStatus::Cancelled), &refunded));
+        QCOMPARE(refunded, 0.0);
+        QCOMPARE(couponUses(QStringLiteral("COVER")), 0);
+        QCOMPARE(
+            countRows(QStringLiteral("SELECT COUNT(*) FROM wallet_transactions WHERE order_id = %1")
+                          .arg(id)),
+            0);
+    }
+
     //! The core regression: the kitchen rejects a wallet-paid order and
     //! the customer gets every toman back, with a ledger row saying why.
     void rejectingAWalletOrderRefundsIt()

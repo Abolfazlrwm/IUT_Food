@@ -312,7 +312,8 @@ if (Qt${QT_VERSION_MAJOR}Test_FOUND AND NOT ANDROID)
         chatroom_tests
         accountsecurity_tests
         refund_tests
-        validation_tests)
+        validation_tests
+        checkoutpreview_tests)
 
     # v2.16: the voice-search plumbing suite only exists when the
     # feature itself is on (it links the client library and whisper).
@@ -325,6 +326,10 @@ if (Qt${QT_VERSION_MAJOR}Test_FOUND AND NOT ANDROID)
         target_link_libraries(${suite} PRIVATE iutfood_core Qt${QT_VERSION_MAJOR}::Test)
         add_test(NAME ${suite} COMMAND ${suite})
     endforeach()
+
+    # Headless widget test: link the actual dialog from the client library.
+    target_link_libraries(checkoutpreview_tests PRIVATE iutfood_client)
+    set_tests_properties(checkoutpreview_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     # The TLS suite boots a real server in-process: link it against the
     # server library and point it at the bundled test certificate.

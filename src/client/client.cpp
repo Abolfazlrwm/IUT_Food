@@ -793,6 +793,19 @@ void Client::onShowCheckoutDialog()
     if (checkoutDialog.exec() != QDialog::Accepted)
         return;
 
+    if (!net.isConnected() || !net.hasSession()) {
+        QMessageBox::warning(this, QStringLiteral("قطع اتصال"),
+                             QStringLiteral("سفارش ارسال نشد. پس از اتصال دوباره تلاش کنید."));
+        return;
+    }
+    if (!net.supportsCheckoutCeiling() &&
+        QMessageBox::question(
+            this, QStringLiteral("سرور قدیمی"),
+            QStringLiteral(
+                "این سرور سقف مبلغ رسید را تضمین نمی‌کند. سفارش با قیمت نهایی سرور ثبت شود؟"),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+        return;
+
     QJsonArray requestedItems;
     for (auto it = cartItems.constBegin(); it != cartItems.constEnd(); ++it) {
         requestedItems.append(QJsonObject{{QStringLiteral("id"), it.key()},
@@ -805,6 +818,7 @@ void Client::onShowCheckoutDialog()
     request[QLatin1String("restaurant_id")] = restaurantId;
     request[QLatin1String("payment_method")] = checkoutDialog.paymentMethod();
     request[QLatin1String("coupon_code")] = checkoutDialog.couponCode();
+    request[QLatin1String("max_total")] = checkoutDialog.finalTotal();
     request[QLatin1String("scheduled_for")] = checkoutDialog.scheduledForIso();
     request[QLatin1String("items")] = requestedItems;
 
@@ -838,8 +852,8 @@ void Client::onServerJsonReceived(const QJsonObject &response)
     }
 
     const int orderId = response.value(QLatin1String("order_id")).toInt();
-    const double finalTotal = response.value(QLatin1String("total_price")).toDouble();
-    if (orderId <= 0 || !(finalTotal > 0.0)) {
+    const double finalTotal = response.value(QLatin1String("total_price")).toDouble(-1.0);
+    if (orderId <= 0 || !(finalTotal >= 0.0)) {
         QMessageBox::critical(
             this, QStringLiteral("پاسخ نامعتبر سرور"),
             QStringLiteral("پاسخ سرور ناقص است؛ درخواست با همان شناسه نگه داشته شد "

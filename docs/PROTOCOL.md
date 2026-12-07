@@ -282,6 +282,20 @@ Returns the authenticated customer's order history, including each order's
 canonical item snapshots. The server does not accept a customer ID filter.
 
 ### `place_order`
+
+**Reviewed price (2.19).** A successful login advertises `checkout_price_guard: true`.
+`max_total` is an optional JSON number (0 through 1e14, in toman): the maximum
+payable amount approved by the customer, not a price override. After pricing the
+actual menu items and validating the coupon, the checkout transaction rejects a
+higher total with `price_changed` (`invalid_max_total` for an invalid ceiling).
+Neither rejection creates an order, a wallet debit or a coupon use. A lower total
+is allowed. The original receipt is returned when retrying an already committed
+`request_id`, even if the menu has changed in the meantime.
+
+Supplying `max_total` also means the caller can read a zero-total receipt. A valid
+full discount consumes the coupon once and creates the order normally, but no
+wallet payment. Cancellation releases the coupon without recording a cash refund.
+Requests without a ceiling retain the pre-2.19 behaviour for fully discounted meals.
 Checkout is server-authoritative. The client sends only food IDs and
 quantities; submitted names, prices, totals and customer IDs are ignored.
 The server derives the customer from the authenticated session, reloads
@@ -585,6 +599,8 @@ and codes over 64 characters, and `expires_at` must be `""`,
 ```
 
 ### `validate_coupon`
+On a 2.19 server, an optional `preview_id` string is echoed on a completed preview
+(up to 64 characters). Clients use it to discard responses for an older preview.
 Read-only check used by the checkout dialog; answers Persian error text
 in `message` when the code is unknown, inactive, expired, exhausted or
 below `min_order`.

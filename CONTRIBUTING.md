@@ -74,3 +74,13 @@ Open a [bug report](https://github.com/Abolfazlrwm/IUT_Food/issues/new?template=
 with the build system, Qt version and OS you used, plus the server console
 output. Security-sensitive issues go through
 [SECURITY.md](SECURITY.md) instead.
+
+## Cutting a release
+
+Update the header, citation and changelog together, then run
+`python scripts/check_version_consistency.py --tag vX.Y.Z`. Tag the tested main
+commit. The release workflow verifies the tag, builds all four platforms and
+compares each downloadable file against the originating job's SHA-256 checksum.
+It creates **one draft** only after those checks pass. Review the files and release
+notes, then publish the draft. Publication triggers the container-image workflow.
+Do not repoint a tag or overwrite files in a published release.
