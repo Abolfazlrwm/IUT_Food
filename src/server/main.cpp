@@ -270,11 +270,30 @@ int main(int argc, char *argv[])
                        "database (production). Create the first admin by setting "
                        "IUT_FOOD_BOOTSTRAP_ADMIN_PASSWORD (and optionally "
                        "IUT_FOOD_BOOTSTRAP_ADMIN_USER) in the environment."));
-    parser.addOptions({portOption, dbOption, tlsCertOption, tlsKeyOption, logFileOption,
-                       logLevelOption, backupDirOption, backupIntervalOption, backupKeepOption,
-                       auditFileOption, metricsPortOption, healthCheckOption, hostOption,
-                       noDemoDataOption});
+    QCommandLineOption verifyBackupOption(
+        QStringLiteral("verify-backup"),
+        QStringLiteral(
+            "Check a closed, standalone IUT-Food snapshot and exit without starting the server."),
+        QStringLiteral("file"));
+    parser.addOptions({verifyBackupOption, portOption, dbOption, tlsCertOption, tlsKeyOption,
+                       logFileOption, logLevelOption, backupDirOption, backupIntervalOption,
+                       backupKeepOption, auditFileOption, metricsPortOption, healthCheckOption,
+                       hostOption, noDemoDataOption});
     parser.process(app);
+
+    if (parser.isSet(verifyBackupOption)) {
+        if (parser.optionNames().size() != 1) {
+            std::fputs("--verify-backup must be used on its own\n", stderr);
+            return 2;
+        }
+        const QString error = BackupManager::verifySnapshot(parser.value(verifyBackupOption));
+        if (!error.isEmpty()) {
+            std::fprintf(stderr, "backup verification failed: %s\n", qPrintable(error));
+            return 1;
+        }
+        std::puts("backup verified: SQLite quick_check, required tables and foreign keys OK");
+        return 0;
+    }
 
     quint16 port = 0;
     if (!parsePort(parser.value(portOption), &port)) {
@@ -291,6 +310,18 @@ int main(int argc, char *argv[])
         return runHealthCheck(parser.value(hostOption), port, probeTls) ? 0 : 1;
     }
 
+    // Invalid retention must not silently prune to a single generation.
+    bool keepOk = false, intervalOk = false;
+    const int keep = parser.value(backupKeepOption).toInt(&keepOk);
+    const int minutes = parser.value(backupIntervalOption).toInt(&intervalOk);
+    if (!keepOk || keep < 1 || !intervalOk || minutes < 1 ||
+        minutes > BackupManager::MaxIntervalMinutes) {
+        std::fprintf(
+            stderr,
+            "invalid backup options: --backup-keep must be positive; --backup-interval must be 1..%d minutes\n",
+            BackupManager::MaxIntervalMinutes);
+        return 2;
+    }
     Logger::instance().configure(parser.value(logFileOption),
                                  Logger::levelFromString(parser.value(logLevelOption)));
     AuditLog::instance().configure(parser.value(auditFileOption));
@@ -373,9 +404,7 @@ int main(int argc, char *argv[])
     // --backup-interval minutes, keeping --backup-keep generations.
     BackupManager backups(&app);
     if (parser.isSet(backupDirOption)) {
-        backups.configure(dbPath, parser.value(backupDirOption),
-                          qMax(1, parser.value(backupIntervalOption).toInt()),
-                          qMax(1, parser.value(backupKeepOption).toInt()));
+        backups.configure(dbPath, parser.value(backupDirOption), minutes, keep);
         QObject::connect(&backups, &BackupManager::backupFinished,
                          [](bool ok, const QString &message) {
                              if (ok)
