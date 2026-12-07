@@ -512,6 +512,10 @@ def main():
                            "coupon_code": "SMOKE10",
                            "items": [{"id": 7, "name": "forged name",
                                       "price": 1, "quantity": 2}]}
+    # The server must enforce the customer's reviewed price before any write.
+    too_high = customer.request(dict(coupon_order_request, max_total=161999))
+    check("checkout above the approved total is refused", too_high.get("error") == "price_changed")
+    coupon_order_request["max_total"] = 162000
     r = customer.request(coupon_order_request)
     check("place_order wallet uses canonical price and coupon",
           r.get("success") is True and abs(r.get("total_price", 0) - 162000) < 0.01,
@@ -613,6 +617,16 @@ def main():
     r = customer.request({"command": "change_password", "current_password": "not-it",
                           "new_password": "saffron-rice-42"})
     check("a wrong current password is refused", r.get("error") == "wrong_password", str(r)[:100])
+
+    # A sponsored meal is still a real order, but creates no wallet movement.
+    free_code = admin.request({"command": "create_coupon", "code": "SPONSORED",
+                               "kind": "percent", "value": 100, "max_uses": 1})
+    free = customer.request(dict(coupon_order_request, coupon_code="SPONSORED", max_total=0,
+                                 request_id="smoke-sponsored"))
+    check("fully covered meal receives a zero-total receipt",
+          free_code.get("success") and free.get("success") and free.get("total_price") == 0)
+    check("sponsored meal leaves wallet balance unchanged",
+          customer.request({"command": "get_wallet_balance"}).get("balance") == balance0)
 
     # ---- notify_order_placed (v2.13: validated, targeted) --------------------
     # The push is only for the kitchen that owns the order, and every

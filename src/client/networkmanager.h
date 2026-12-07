@@ -54,6 +54,8 @@ public:
     //! round-trip is in flight, outgoing requests wait in a queue.
     void authenticateWith(const QString &username, const QString &password);
 
+    bool supportsCheckoutCeiling() const { return hasSession() && m_checkoutPriceGuard; }
+
     //! True once a session token has been received for this connection.
     bool hasSession() const { return !m_sessionToken.isEmpty(); }
 
@@ -118,6 +120,7 @@ private:
     QString m_sessionToken;
     //! v2.8: last announced server release ("" until the first login
     //! reply carries server_version).
+    bool m_checkoutPriceGuard = false;
     QString m_serverVersion;
     QQueue<QJsonObject> m_pendingBeforeSession;
     //! Credentials waiting for the TCP handshake to finish; wiped once

@@ -1152,7 +1152,17 @@ bool DataBaseHandler::placeOrderAtomically(const QJsonObject &orderData,
         couponId = coupon.couponId;
     }
     const double total = subtotal - discount;
-    if (!(total > 0.0) || total > 1.0e14)
+    // Old clients cannot recognise a successful zero-total order. Keep their
+    // previous rejection; sending max_total opts into the reviewed-price contract.
+    const QJsonValue ceiling = orderData.value(QLatin1String("max_total"));
+    if (!ceiling.isUndefined()) {
+        if (!ceiling.isDouble() || !(ceiling.toDouble() >= 0 && ceiling.toDouble() <= 1.0e14))
+            return fail(QStringLiteral("invalid_max_total"));
+        if (total > ceiling.toDouble())
+            return fail(QStringLiteral("price_changed"));
+    }
+    if (!(total >= 0.0) || total > 1.0e14 ||
+        (total == 0.0 && (couponId <= 0 || ceiling.isUndefined())))
         return fail(QStringLiteral("مبلغ نهایی سفارش معتبر نیست."));
 
     QSqlQuery insertOrder(m_db);
@@ -1193,7 +1203,7 @@ bool DataBaseHandler::placeOrderAtomically(const QJsonObject &orderData,
     menu.finish();
     insertItem.finish();
 
-    if (paymentMethod == QLatin1String("wallet")) {
+    if (paymentMethod == QLatin1String("wallet") && total > 0.0) {
         QSqlQuery debit(m_db);
         debit.prepare(
             QStringLiteral("UPDATE users SET balance = balance - :amount "

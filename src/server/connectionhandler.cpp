@@ -312,6 +312,7 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             const qint64 now = QDateTime::currentMSecsSinceEpoch();
             const QString token = m_sessions->openSession(username, role, userId, now);
             response[QLatin1String("session_token")] = token;
+            response[QLatin1String("checkout_price_guard")] = true;
             response[QLatin1String("expires_in")] = int(m_sessions->lifetimeMs() / 1000);
         }
         // v2.13: remember who this connection belongs to - the Server
@@ -549,6 +550,9 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
 
     // Read-only coupon check (checkout dialog) - any authenticated session.
     else if (command == QLatin1String("validate_coupon")) {
+        if (request.contains(QLatin1String("preview_id")))
+            response[QLatin1String("preview_id")] =
+                request.value(QLatin1String("preview_id")).toString().left(64);
         const CouponResult r =
             m_dbHandler->validateCoupon(request.value(QLatin1String("code")).toString(),
                                         request.value(QLatin1String("total")).toDouble());
@@ -937,6 +941,8 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
         // wallet debit and coupon consumption are committed as one DB transaction.
         const QString couponCode = request.value(QLatin1String("coupon_code")).toString().trimmed();
         orderData[QLatin1String("coupon_code")] = couponCode;
+        if (request.contains(QLatin1String("max_total")))
+            orderData[QLatin1String("max_total")] = request.value(QLatin1String("max_total"));
 
         int orderId = -1;
         double finalTotal = 0.0;
@@ -966,7 +972,11 @@ void ConnectionHandler::dispatchCommand(const QJsonObject &request)
             AUDIT(QStringLiteral("order_placed"), session.username, auditExtra);
         } else {
             response[QLatin1String("error")] = checkoutError;
-            response[QLatin1String("message")] = checkoutError;
+            response[QLatin1String("message")] =
+                checkoutError == QLatin1String("price_changed")
+                    ? QStringLiteral(
+                          "مبلغ سفارش بیشتر از رسید تأییدشده است. سفارش ثبت نشد؛ منو و سبد خرید را دوباره بررسی کنید.")
+                    : checkoutError;
         }
         sendJson(response);
     } else if (command == QLatin1String("submit_review")) {
