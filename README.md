@@ -410,9 +410,28 @@ Operations: `--backup-dir <dir>` turns on rolling snapshots — a
 `VACUUM INTO` baseline at start-up, one every `--backup-interval` minutes
 (default 60), and a final one during shutdown, with the newest
 `--backup-keep` (default 5) generations kept as
-`iut_food-backup-YYYYMMDD-HHMMSS-zzz.db`. Every snapshot is a valid,
-compacted SQLite database even while orders are being written. The
-companion `--audit-file <file>` appends one compact JSON object per
+`iut_food-backup-YYYYMMDD-HHMMSS-zzz.db`. The server builds each snapshot
+in a private staging directory, checks it and only then publishes its name
+and rotates older generations. A failed copy or check leaves previous backups
+in place. Use a dedicated writable directory **per database**; do not put
+unrelated databases under automatically generated backup names. Invalid
+retention or interval values stop startup instead of silently pruning to one file.
+
+**Checking a backup before a server upgrade** (current source; not in the
+v2.19.0 binaries): run `iut-food-server --verify-backup /path/to/snapshot.db`
+on a completed, standalone snapshot. It exits 0 only when SQLite's `quick_check`
+passes, the ten application tables are present, and no foreign-key violations
+are found. It neither starts a listener nor migrates, seeds or repairs the file.
+A missing, empty, corrupt or sidecar-dependent file exits 1. Never use this mode
+on a live database; **do not delete sidecars** to make a check pass.
+
+For a recovery rehearsal, copy a verified snapshot to a **new, isolated path**
+and check known orders and wallet balances there before a real cutover. Do not
+replace a running database. A structural check does not prove that a snapshot
+is recent or that its business data matches expectations. Keep an off-host copy
+with restricted access: backups contain the same personal data as the server.
+
+The companion `--audit-file <file>` appends one compact JSON object per
 security-relevant event — logins (successes **and** failures), admin
 moderation, coupon management, wallet movements and placed orders — each
 with the actor, the peer address and the amounts or ids involved
@@ -453,7 +472,7 @@ database (and one suite against the official RFC vectors):
 | `validation_tests` | menu/coupon/profile input rules, coupon expiry normalization, reservation time zones, the password policy |
 | `tls_tests` | TLS handshake against the bundled certificate, encrypted login/wallet round-trip, a chat room round-trip over TLS, plain-text clients rejected |
 | `logger_tests` | level filtering, size-based rotation generations, stderr-only fallback, level parser |
-| `backup_tests` | snapshot validity over a second connection, retention pruning, disabled and missing-source modes, failure-path connection hygiene |
+| `backup_tests` | verified snapshots, safe retention, lock contention, refusal of invalid copies, preservation of the running database and last good generation |
 | `audit_tests` | JSONL record shape, rotation generations, disabled mode |
 | `metrics_tests` | Prometheus text format shape, live gauges, real HTTP 200/404/405/431 round trips, abandoned-request cleanup, idle timeout |
 | `csv_tests` | RFC 4180 quoting, CRLF rows, UTF-8 BOM (and the Qt BOM-decoder gotcha), Persian text |

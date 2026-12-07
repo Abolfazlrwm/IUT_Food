@@ -17,6 +17,9 @@ Usage:  server_cli_test.py --server /path/to/iut-food-server
 """
 import argparse
 import json
+import hashlib
+from pathlib import Path
+import sqlite3
 import os
 import socket
 import subprocess
@@ -101,6 +104,16 @@ def main():
                   f"exit={r.returncode} {r.stderr.strip()[:80]}")
         check("a rejected port never creates the database", not os.path.exists(db("never.db")))
 
+        # Invalid retention must not truncate a backup history. Reject it
+        # before the daemon opens the database or touches the backup folder.
+        for flag, value in (("--backup-keep", "0"), ("--backup-keep", "typo"),
+                            ("--backup-interval", "35792")):
+            result = subprocess.run([server, "--db", db("never.db"), "--backup-dir", db("unused"),
+                                     flag, value], capture_output=True, timeout=10)
+            check(f"{flag} {value} fails before opening the database",
+                  result.returncode == 2 and not os.path.exists(db("never.db"))
+                  and not os.path.exists(db("unused")))
+
         # ---- --no-demo-data ------------------------------------------------
         port = free_port()
         proc = start(server, db("empty.db"), port, args=("--no-demo-data",))
@@ -146,11 +159,40 @@ def main():
 
         # ---- demo database warns ---------------------------------------------
         port = free_port()
-        proc = start(server, db("demo.db"), port)
+        snapshots = Path(tmp, "بکاپ #1")
+        proc = start(server, db("demo.db"), port, args=("--backup-dir", str(snapshots)))
         time.sleep(0.5)
         out = stop(proc)
         check("the demo credential is reported at startup",
               "admin/admin123 is ACTIVE" in out, out.strip().splitlines()[-1][:100] if out else "")
+
+        # Verify the actual server-generated snapshot, not just a copied file.
+        copies = sorted(snapshots.glob("iut_food-backup-*.db"))
+        check("server published a snapshot", bool(copies))
+        if copies:
+            snapshot = copies[-1]
+            def verify(path):
+                return subprocess.run([server, "--verify-backup", str(path)], cwd=tmp,
+                                      capture_output=True, timeout=15)
+
+            before = hashlib.sha256(snapshot.read_bytes()).digest()
+            check("standalone snapshot verified without modifying it", verify(snapshot).returncode == 0
+                  and hashlib.sha256(snapshot.read_bytes()).digest() == before)
+            check("verification created no sidecar files", not list(snapshots.glob("*.db-*")))
+            # Rehearse a restore by querying a disposable copy, not the source.
+            copy = Path(tmp, "rehearsal.db")
+            copy.write_bytes(snapshot.read_bytes())
+            with sqlite3.connect(copy.as_uri() + "?mode=ro", uri=True) as restored:
+                admin_count, = restored.execute("SELECT count(*) FROM users WHERE role='admin'").fetchone()
+            restored.close()
+            check("restored copy contains the seeded administrator", admin_count == 1)
+            missing = Path(tmp, "missing-backup.db")
+            check("missing snapshot is not created", verify(missing).returncode == 1 and not missing.exists())
+            copy.write_bytes(b"not a SQLite snapshot")
+            check("damaged snapshot returns a failing exit status", verify(copy).returncode == 1)
+            # Refuse a file that might depend on uncheckpointed state.
+            Path(str(snapshot) + "-wal").touch()
+            check("snapshot with a WAL sidecar is refused", verify(snapshot).returncode == 1)
 
     print(f"\n{'OK' if not failures else 'FAILED'}: {len(failures)} failure(s)")
     return 1 if failures else 0

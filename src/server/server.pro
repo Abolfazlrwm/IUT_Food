@@ -10,6 +10,7 @@ SOURCES += \
     main.cpp \
     connectionhandler.cpp \
     server.cpp \
+    ../common/backupmanager.cpp \
     ../common/databasehandler.cpp \
     ../common/demodata.cpp \
     ../common/user.cpp

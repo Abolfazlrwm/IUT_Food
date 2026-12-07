@@ -81,6 +81,7 @@ add_library(iutfood_core STATIC
     src/common/fooditem.h
     src/common/version.h
     src/common/auditlog.h
+    src/common/backupmanager.cpp
     src/common/backupmanager.h
     src/common/logger.h
     src/common/order.h

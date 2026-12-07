@@ -45,8 +45,11 @@ for the verification:
 - **Audit trail** (v2.5): `--audit-file` appends one JSON object per
   security-relevant event (logins and failures, moderation, wallet
   movements, placed orders) — `jq` is already a working report.
-- **Backups** (v2.5): scheduled `VACUUM INTO` snapshots with retention,
-  plus a final snapshot on graceful shutdown.
+- **Backups**: scheduled `VACUUM INTO` snapshots with retention, plus a final
+  snapshot on graceful shutdown. On `main`, each staged snapshot passes SQLite
+  page, application-table and foreign-key checks before publication and pruning.
+  Limit write access to the backup directory to the server account; keep a
+  separate directory per database and a restricted off-host copy.
 
 ## Deployment checklist
 

@@ -6,6 +6,7 @@
 #include <QTemporaryDir>
 #include <QFile>
 #include <QDir>
+#include <QLockFile>
 #include <QtTest>
 
 #include "backupmanager.h"
@@ -116,6 +117,87 @@ private slots:
                  3);
         QVERIFY(!QFile::exists(stale[1]));
         QVERIFY(QFile::exists(stale[2])); // still within the newest three
+    }
+
+    void retentionOnlyRemovesManagedGenerations()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        BackupManager manager;
+        // The server is using a restored database under its original snapshot name.
+        const QString live = dir.filePath(QStringLiteral("iut_food-backup-20000101-000001.db"));
+        manager.configure(m_dbPath, dir.path(), 60, 1);
+        QString initial;
+        QVERIFY2(manager.backupNow(&initial), qPrintable(manager.lastError()));
+        QVERIFY(QFile::rename(initial, live));
+        manager.configure(live, dir.path(), 60, 2);
+        const QString manual = dir.filePath(QStringLiteral("iut_food-backup-0000-manual.db"));
+        QFile note(manual);
+        QVERIFY(note.open(QIODevice::WriteOnly));
+        QCOMPARE(note.write("manual"), qint64(6));
+        note.close();
+
+        // Copy two prior generations created in the same millisecond. The
+        // serialised one is newer, even though '-' sorts before the dot in .db.
+        const QString older =
+            dir.filePath(QStringLiteral("iut_food-backup-20010101-000000-123.db"));
+        const QString later =
+            dir.filePath(QStringLiteral("iut_food-backup-20010101-000000-123-002.db"));
+        QVERIFY(QFile::copy(live, older));
+        QVERIFY(QFile::copy(live, later));
+        QString newest;
+        QVERIFY2(manager.backupNow(&newest), qPrintable(manager.lastError()));
+        QVERIFY(QFile::exists(live));
+        QVERIFY(QFile::exists(manual));
+        QVERIFY(!QFile::exists(older));
+        QVERIFY(QFile::exists(later));
+        QVERIFY(QFile::exists(newest));
+    }
+
+    void failedVerificationPreservesPreviousSnapshot()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        BackupManager manager;
+        manager.configure(m_dbPath, dir.path(), 60, 1);
+        QString good;
+        QVERIFY2(manager.backupNow(&good), qPrintable(manager.lastError()));
+        const QString source = m_dir.filePath(QStringLiteral("bad-foreign-key.db"));
+        QVERIFY(QFile::copy(good, source));
+        {
+            QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), "bad-fixture");
+            db.setDatabaseName(source);
+            QVERIFY(db.open());
+            QSqlQuery q(db);
+            QVERIFY(q.exec(QStringLiteral("PRAGMA foreign_keys=OFF")));
+            QVERIFY(q.exec(QStringLiteral(
+                "INSERT INTO foods (restaurant_id,name,price) VALUES (987654,'fixture',100)")));
+        }
+        QSqlDatabase::removeDatabase(QStringLiteral("bad-fixture"));
+        manager.configure(source, dir.path(), 60, 1);
+        QString attempted = good, error;
+        QVERIFY(!manager.backupNow(&attempted, &error));
+        QVERIFY2(error.contains(QLatin1String("foreign key")), qPrintable(error));
+        QVERIFY(attempted.isEmpty());
+        QCOMPARE(manager.lastPath(), good);
+        QCOMPARE(QDir(dir.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
+                 QStringList{QFileInfo(good).fileName()});
+        QCOMPARE(BackupManager::verifySnapshot(good), QString());
+    }
+
+    void busyDirectoryDoesNotPublishOrPrune()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        BackupManager manager;
+        manager.configure(m_dbPath, dir.path(), 60, 1);
+        QString good;
+        QVERIFY(manager.backupNow(&good));
+        QLockFile lock(dir.filePath(QStringLiteral(".iut-food-backup.lock")));
+        QVERIFY(lock.tryLock(0));
+        QVERIFY(!manager.backupNow());
+        QVERIFY(manager.lastError().contains(QLatin1String("busy")));
+        QVERIFY(QFileInfo::exists(good));
     }
 
     //! Without a configured directory (or database) the manager refuses
