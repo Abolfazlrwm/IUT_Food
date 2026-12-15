@@ -358,6 +358,27 @@ private slots:
         QVERIFY(check.ok);
     }
 
+    void reservationLeadUsesTheStoredMinute()
+    {
+        const QDateTime now(QDate(2026, 12, 1), QTime(18, 0, 15, 250));
+
+        // The submitted instant is 30 minutes away, but the stored 18:30
+        // would be only 29 minutes and 44.750 seconds away.
+        auto check = validateReservation(now, QStringLiteral("2026-12-01T18:30:15.250"));
+        QVERIFY(!check.ok);
+        QVERIFY(check.normalized.isEmpty());
+        QVERIFY(!check.message.isEmpty());
+
+        check = validateReservation(now, QStringLiteral("2026-12-01T18:31:59.999"));
+        QVERIFY(check.ok);
+        QCOMPARE(check.normalized, QStringLiteral("2026-12-01T18:31"));
+        QVERIFY(validateReservation(now, check.normalized).ok);
+
+        // Still reject the original instant if it exceeds the upper bound.
+        check = validateReservation(now, QStringLiteral("2026-12-08T18:00:15.251"));
+        QVERIFY(!check.ok);
+    }
+
     //! v2.11: the pickup slot rides on the order row and comes back in
     //! the customer history; ordinary orders keep it empty.
     void scheduledOrderRoundTrip()

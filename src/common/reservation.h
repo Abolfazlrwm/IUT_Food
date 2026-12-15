@@ -40,7 +40,11 @@ inline ReservationCheck validateReservation(const QDateTime &now, const QString 
     // canonical form is always the server's local time.
     when = when.toLocalTime();
 
-    if (when < now.addSecs(minLeadMinutes * 60)) {
+    // The pickup slot is stored to the minute. Check that same minute, not
+    // seconds that would disappear on save and shorten the minimum lead.
+    const QTime time = when.time();
+    const QDateTime slot = when.addMSecs(-time.second() * 1000 - time.msec());
+    if (slot < now.addSecs(minLeadMinutes * 60)) {
         check.message =
             QStringLiteral(
                 "رزرو باید دست‌کم %1 دقیقه بعد از الآن باشد.")
@@ -56,7 +60,7 @@ inline ReservationCheck validateReservation(const QDateTime &now, const QString 
     }
 
     check.ok = true;
-    check.normalized = when.toString(QStringLiteral("yyyy-MM-ddTHH:mm"));
+    check.normalized = slot.toString(QStringLiteral("yyyy-MM-ddTHH:mm"));
     return check;
 }
 
