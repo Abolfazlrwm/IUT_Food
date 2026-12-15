@@ -39,6 +39,13 @@ course project at Isfahan University of Technology). It ships as two Qt applicat
 The client is offline-first: it keeps a local SQLite cache and degrades gracefully when the
 server is not running, then syncs through the server whenever it is available.
 
+**One checkout edge case:** applying a coupon starts a server-side preview.
+A reply to an older preview cannot change the current total or enable checkout.
+If the connection drops, the code stays available to edit and the unconfirmed
+discount is not applied. The [Qt widget test](tests/checkoutpreview_tests.cpp)
+replays stale, matching and interrupted responses using a local peer.
+[Why keep a local cache?](docs/adr/0001-tls-and-offline-first-client.md)
+
 ## Try it in 60 seconds
 
 ```bash
